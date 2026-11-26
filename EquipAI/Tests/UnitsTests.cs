@@ -119,7 +119,7 @@ public class UnitsTests : BaseTest
         const string expectedPageTitle = "Add Unit";
         const string expectedSymbolMessage = "Short label shown after a quantity, e.g. Gal in \"50 Gal\".";
         const string expectedScaleHelpMessage =
-            "Multiply CO₂e intensity per this unit by Scale to get intensity per the same-dimension canonical (Volume→US_GAL, Mass→T, Energy→KWH). Leave blank when not convertible. Other requires blank scale.";
+            "Multiply CO₂e intensity per this unit by Scale to get intensity per the same-dimension canonical (Volume→US_GAL, Mass→T, Energy→KWH, Area→SQFT, Distance→MI). Leave blank when not convertible. Other requires blank scale. Currency allows only USD with scale 1.";
 
         var unitsPage = new UnitsPage(Fixture.Page);
         await unitsPage.OpenAsync();
@@ -140,7 +140,7 @@ public class UnitsTests : BaseTest
     [Test]
     public async Task T08_Units_AddUnit_DimensionDropdown()
     {
-        var expectedOptions = new[] { "Volume", "Mass", "Energy", "Other", "Area" };
+        var expectedOptions = new[] { "Volume", "Mass", "Energy", "Other", "Area", "Distance", "Currency" };
 
         var unitsPage = new UnitsPage(Fixture.Page);
         await unitsPage.OpenAsync();
@@ -233,7 +233,25 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T14_Units_AddUnit_ClickCancel()
+    public async Task T14_Units_AddUnit_NewCurrencyUnit()
+    {
+        const string expectedAlertMessage = "Validation failed";
+
+        var unitsPage = new UnitsPage(Fixture.Page);
+        await unitsPage.OpenAsync();
+        var addUnitPage = await unitsPage.ClickAddUnitBtnAsync();
+        await addUnitPage.FillCodeAsync("EUR");
+        await addUnitPage.FillDisplayNameAsync("Euro");
+        await addUnitPage.FillSymbolAsync("EUR");
+        await addUnitPage.SelectDimensionAsync("Currency");
+        await addUnitPage.FillScaleAsync("1");
+        await addUnitPage.ClickCreateUnitBtnAsync();
+
+        (await addUnitPage.GetAlertMessageAsync()).Should().Be(expectedAlertMessage);
+    }
+
+    [Test]
+    public async Task T15_Units_AddUnit_ClickCancel()
     {
         const string expectedPageTitle = "Units";
         var stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
@@ -254,7 +272,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T15_Units_AddUnit_Success()
+    public async Task T16_Units_AddUnit_Success()
     {
         const string expectedPageTitle = "Units";
         const string expectedDimension = "Volume";
@@ -293,7 +311,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T16_Units_ClickEditBtn()
+    public async Task T17_Units_ClickEditBtn()
     {
         var unitsPage = new UnitsPage(Fixture.Page);
         await unitsPage.OpenAsync();
@@ -305,7 +323,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T17_Units_Edit_DefaultView()
+    public async Task T18_Units_Edit_DefaultView()
     {
         const string expectedPageTitle = "Edit Unit";
 
@@ -327,7 +345,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T18_Units_Edit_EmptyFields()
+    public async Task T19_Units_Edit_EmptyFields()
     {
         const string expectedCodeError = "Code is required.";
         const string expectedDisplayNameError = "Display name is required.";
@@ -344,7 +362,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T19_Units_Edit_ExistingCode()
+    public async Task T20_Units_Edit_ExistingCode()
     {
         const string expectedAlertMessage = "Code should be unique.";
 
@@ -358,7 +376,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T20_Units_Edit_CodeTooLong()
+    public async Task T21_Units_Edit_CodeTooLong()
     {
         const string expectedCodeError = "Code must be at most 32 characters.";
         var randomCode = GenerateRandomString(33);
@@ -373,7 +391,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T21_Units_Edit_DisplayNameTooLong()
+    public async Task T22_Units_Edit_DisplayNameTooLong()
     {
         const string expectedDisplayNameError = "Display name must be at most 128 characters.";
         var randomDisplayName = GenerateRandomString(129);
@@ -388,7 +406,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T22_Units_Edit_SymbolTooLong()
+    public async Task T23_Units_Edit_SymbolTooLong()
     {
         const string expectedSymbolError = "Symbol must be at most 16 characters.";
         var randomSymbol = GenerateRandomString(17);
@@ -403,7 +421,70 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T23_Units_Edit_ClickCancel()
+    public async Task T24_Units_Edit_USDCurrency()
+    {
+        const string correctDimension = "Currency";
+        const string updatedDimension = "Volume";
+        const string correctScale = "1";
+        const string updatedScale = "2";
+        const string correctValue = "USD";
+        const string updatedValue = "USD1";
+        const string expectedAlertMessage =
+            "The Currency dimension supports only USD with ScaleToCanonical 1, and USD must stay in the Currency dimension: exchange rates change over time, so other currencies cannot be converted with a fixed scale.";
+
+        var usd = (await SqlHelper.GetUnitGridRowsAsync())
+            .Single(row => row.DisplayName == correctValue);
+        var unitId = await SqlHelper.GetUnitOfMeasureIdByCodeAsync(usd.Code);
+
+        try
+        {
+            var unitsPage = new UnitsPage(Fixture.Page);
+            await unitsPage.OpenAsync();
+            var editUnitPage = await unitsPage.ClickEditBtnAsync(usd.Code);
+            await editUnitPage.SelectDimensionAsync(updatedDimension);
+            await editUnitPage.ClickSaveUnitBtnAsync();
+
+            (await editUnitPage.GetAlertMessageAsync()).Should().Be(expectedAlertMessage);
+
+            await editUnitPage.SelectDimensionAsync(correctDimension);
+            await editUnitPage.FillScaleAsync(updatedScale);
+            await editUnitPage.ClickSaveUnitBtnAsync();
+
+            (await editUnitPage.GetAlertMessageAsync()).Should().Be(expectedAlertMessage);
+
+            await editUnitPage.FillDisplayNameAsync(updatedValue);
+            await editUnitPage.FillSymbolAsync(updatedValue);
+            await editUnitPage.SelectDimensionAsync(correctDimension);
+            await editUnitPage.FillScaleAsync(correctScale);
+            await editUnitPage.ClickSaveUnitBtnAsync();
+
+            await Fixture.Page.WaitForURLAsync("**/admin/units");
+            await Fixture.Page.ReloadAsync();
+            unitsPage = new UnitsPage(Fixture.Page);
+            await unitsPage.WaitForLoadedAsync();
+
+            (await unitsPage.GetPageTitleAsync()).Should().Be("Units");
+            (await unitsPage.IsCodeInGridAsync(correctValue)).Should().BeTrue();
+            (await unitsPage.IsDisplayNameInGridAsync(updatedValue)).Should().BeTrue();
+            (await unitsPage.GetSymbolByCodeAsync(correctValue)).Should().Be(updatedValue);
+            var (dimension, scale) = await unitsPage.GetDimensionAndScaleByCodeAsync(correctValue);
+            dimension.Should().Be(correctDimension);
+            scale.Should().Be(correctScale);
+        }
+        finally
+        {
+            await SqlHelper.RestoreUnitOfMeasureAsync(
+                unitId,
+                usd.Code,
+                usd.DisplayName,
+                usd.Symbol,
+                usd.Dimension,
+                usd.Scale);
+        }
+    }
+
+    [Test]
+    public async Task T25_Units_Edit_ClickCancel()
     {
         const string expectedPageTitle = "Units";
         var stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
@@ -423,7 +504,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T24_Units_Edit_Success()
+    public async Task T26_Units_Edit_Success()
     {
         const string expectedPageTitle = "Units";
         const string expectedDimension = "Mass";
@@ -475,7 +556,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T25_Units_Deactivate_Click()
+    public async Task T27_Units_Deactivate_Click()
     {
         const string expectedTitle = "Deactivate Unit";
         var expectedMessage = $"Deactivate unit {Config.SetupCode1}? It will no longer be available for new imports.";
@@ -492,7 +573,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T26_Units_Deactivate_Cancel()
+    public async Task T28_Units_Deactivate_Cancel()
     {
         var unitsPage = new UnitsPage(Fixture.Page);
         await unitsPage.OpenAsync();
@@ -504,7 +585,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T27_Units_Deactivate_Success()
+    public async Task T29_Units_Deactivate_Success()
     {
         try
         {
@@ -523,7 +604,7 @@ public class UnitsTests : BaseTest
     }
 
     [Test]
-    public async Task T28_Units_Deactivate_UsedInEmissionType()
+    public async Task T30_Units_Deactivate_UsedInEmissionType()
     {
         const string expectedAlertMessage =
             "Cannot deactivate a unit of measure that is an emission type's default unit.";
@@ -601,6 +682,8 @@ public class UnitsTests : BaseTest
         2 => "Energy",
         3 => "Other",
         4 => "Area",
+        5 => "Distance",
+        6 => "Currency",
         null => string.Empty,
         _ => dimension.Value.ToString(CultureInfo.InvariantCulture),
     };
@@ -622,8 +705,8 @@ public class UnitsTests : BaseTest
             "SYMBOL" => OrderByText(units, row => row.Symbol, ascending),
             "DIMENSION" => OrderByText(units, row => row.Dimension, ascending),
             "SCALE" => ascending
-                ? units.OrderBy(row => ParseScale(row.Scale) ?? decimal.MinValue).ThenBy(row => row.Code, StringComparer.OrdinalIgnoreCase)
-                : units.OrderByDescending(row => ParseScale(row.Scale) ?? decimal.MinValue).ThenBy(row => row.Code, StringComparer.OrdinalIgnoreCase),
+                ? units.OrderBy(row => ParseScale(row.Scale) ?? decimal.MinValue).ThenBy(row => row.Code, StringComparer.InvariantCultureIgnoreCase)
+                : units.OrderByDescending(row => ParseScale(row.Scale) ?? decimal.MinValue).ThenBy(row => row.Code, StringComparer.InvariantCultureIgnoreCase),
             _ => throw new ArgumentOutOfRangeException(nameof(column), column, "Unknown units grid column."),
         };
 
@@ -636,10 +719,10 @@ public class UnitsTests : BaseTest
         bool ascending,
         StringComparer? comparer = null)
     {
-        comparer ??= StringComparer.OrdinalIgnoreCase;
+        comparer ??= StringComparer.InvariantCultureIgnoreCase;
         return ascending
-            ? units.OrderBy(key, comparer).ThenBy(row => row.Code, StringComparer.OrdinalIgnoreCase)
-            : units.OrderByDescending(key, comparer).ThenBy(row => row.Code, StringComparer.OrdinalIgnoreCase);
+            ? units.OrderBy(key, comparer).ThenBy(row => row.Code, StringComparer.InvariantCultureIgnoreCase)
+            : units.OrderByDescending(key, comparer).ThenBy(row => row.Code, StringComparer.InvariantCultureIgnoreCase);
     }
 
     private sealed class HyphenInsensitiveComparer : StringComparer

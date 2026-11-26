@@ -195,15 +195,35 @@ public class UnitsPage : BasePage
     public async Task<bool> IsCodeInGridAsync(string code)
     {
         await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        await GoToFirstGridPageAsync();
-        return await FindCodeAcrossPagesAsync(code);
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (true)
+        {
+            await GoToFirstGridPageAsync();
+            if (await FindCodeAcrossPagesAsync(code))
+                return true;
+
+            if (DateTime.UtcNow >= deadline)
+                return false;
+
+            await Task.Delay(250);
+        }
     }
 
     public async Task<bool> IsDisplayNameInGridAsync(string displayName)
     {
         await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        await GoToFirstGridPageAsync();
-        return await FindDisplayNameAcrossPagesAsync(displayName);
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (true)
+        {
+            await GoToFirstGridPageAsync();
+            if (await FindDisplayNameAcrossPagesAsync(displayName))
+                return true;
+
+            if (DateTime.UtcNow >= deadline)
+                return false;
+
+            await Task.Delay(250);
+        }
     }
 
     public async Task<(string Code, string DisplayName)> GetCodeAndDisplayNameAsync(string code)
