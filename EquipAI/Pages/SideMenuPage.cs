@@ -14,6 +14,7 @@ public class SideMenuPage : BasePage
     private ILocator CompanyDashboardLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Company Dashboard" });
     private ILocator ProjectsLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Projects" });
     private ILocator OfficesLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Offices" });
+    private ILocator VehiclesLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Vehicles" });
     private ILocator EmissionHubLink => PrimaryNav.Locator(".nav-item").Filter(new LocatorFilterOptions { HasTextString = "Emission Hub" });
     private ILocator EmissionCategoriesLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Emission Categories" });
     private ILocator FactorImportLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Factor Import" });
@@ -24,6 +25,7 @@ public class SideMenuPage : BasePage
     private ILocator TelemetryUploadLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Telemetry Upload" });
     private ILocator UtilityBillUploadLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Utility Bill Upload" });
     private ILocator WasteReportUploadLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Waste Report Upload" });
+    private ILocator FleetUploadLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Fleet Upload" });
     private ILocator UnitsLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Units" });
     private ILocator UsersLink => PrimaryNav.Locator("a.nav-item").Filter(new LocatorFilterOptions { HasTextString = "Users" });
     private ILocator DarkModeLink => Page.Locator("label.nav-item--theme, label.nav-item")
@@ -71,6 +73,7 @@ public class SideMenuPage : BasePage
     public Task ClickCompanyDashboardAsync() => ClickLinkAsync(CompanyDashboardLink);
     public Task ClickProjectsAsync() => ClickLinkAsync(ProjectsLink);
     public Task ClickOfficesAsync() => ClickLinkAsync(OfficesLink);
+    public Task ClickVehiclesAsync() => ClickLinkAsync(VehiclesLink);
     public Task ClickUnitsAsync() => ClickLinkAsync(UnitsLink);
     public Task ClickUsersAsync() => ClickLinkAsync(UsersLink);
 
@@ -120,6 +123,12 @@ public class SideMenuPage : BasePage
     {
         await EnsureDataHubExpandedForAsync(WasteReportUploadLink);
         await ClickLinkAsync(WasteReportUploadLink);
+    }
+
+    public async Task ClickFleetUploadAsync()
+    {
+        await EnsureDataHubExpandedForAsync(FleetUploadLink);
+        await ClickLinkAsync(FleetUploadLink);
     }
 
     public Task ClickEmissionHubAsync() => ClickNavGroupAsync(EmissionHubLink);

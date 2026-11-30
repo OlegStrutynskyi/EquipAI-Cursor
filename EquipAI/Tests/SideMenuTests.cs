@@ -14,6 +14,7 @@ public class SideMenuTests : BaseTest
             "Company Dashboard",
             "Projects",
             "Offices",
+            "Vehicles",
             "Emission Hub",
             "Data Hub",
             "Reports",
@@ -35,6 +36,7 @@ public class SideMenuTests : BaseTest
             "Telemetry Upload",
             "Utility Bill Upload",
             "Waste Report Upload",
+            "Fleet Upload",
         };
 
         var sideMenuPage = new SideMenuPage(Fixture.Page);
@@ -73,6 +75,7 @@ public class SideMenuTests : BaseTest
             (await sideMenuPage.IsLinkVisibleAsync("Users")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Projects")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Offices")).Should().BeFalse();
+            (await sideMenuPage.IsLinkVisibleAsync("Vehicles")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Units")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Emission Hub")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Emission Types")).Should().BeFalse();
@@ -85,6 +88,7 @@ public class SideMenuTests : BaseTest
             (await sideMenuPage.IsLinkVisibleAsync("Telemetry Upload")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Utility Bill Upload")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Waste Report Upload")).Should().BeTrue();
+            (await sideMenuPage.IsLinkVisibleAsync("Fleet Upload")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Factor Import")).Should().BeFalse();
         }
         finally
@@ -111,6 +115,7 @@ public class SideMenuTests : BaseTest
 
             (await sideMenuPage.IsLinkVisibleAsync("Projects")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Offices")).Should().BeFalse();
+            (await sideMenuPage.IsLinkVisibleAsync("Vehicles")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Units")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Emission Hub")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Emission Types")).Should().BeFalse();
@@ -121,6 +126,7 @@ public class SideMenuTests : BaseTest
             (await sideMenuPage.IsLinkVisibleAsync("Telemetry Upload")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Utility Bill Upload")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Waste Report Upload")).Should().BeFalse();
+            (await sideMenuPage.IsLinkVisibleAsync("Fleet Upload")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Factor Import")).Should().BeFalse();
         }
         finally
@@ -142,6 +148,7 @@ public class SideMenuTests : BaseTest
             (await sideMenuPage.IsLinkVisibleAsync("Company Dashboard")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Projects")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Offices")).Should().BeTrue();
+            (await sideMenuPage.IsLinkVisibleAsync("Vehicles")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Reports")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Dark Mode")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Logout")).Should().BeTrue();
@@ -157,6 +164,7 @@ public class SideMenuTests : BaseTest
             (await sideMenuPage.IsLinkVisibleAsync("Telemetry Upload")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Utility Bill Upload")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Waste Report Upload")).Should().BeFalse();
+            (await sideMenuPage.IsLinkVisibleAsync("Fleet Upload")).Should().BeFalse();
             (await sideMenuPage.IsLinkVisibleAsync("Factor Import")).Should().BeFalse();
         }
         finally
@@ -202,7 +210,19 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T08_SideMenu_ClickEmissionCategories()
+    public async Task T08_SideMenu_ClickVehicles()
+    {
+        const string expectedTitle = "Vehicles";
+
+        var sideMenuPage = new SideMenuPage(Fixture.Page);
+        await sideMenuPage.OpenAsync();
+        await sideMenuPage.ClickVehiclesAsync();
+
+        (await sideMenuPage.GetPageTitleAsync()).Should().Be(expectedTitle);
+    }
+
+    [Test]
+    public async Task T09_SideMenu_ClickEmissionCategories()
     {
         const string expectedTitle = "Emission Categories";
 
@@ -214,7 +234,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T09_SideMenu_ClickFactorImport()
+    public async Task T10_SideMenu_ClickFactorImport()
     {
         const string expectedTitle = "Factor Import";
 
@@ -226,7 +246,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T10_SideMenu_ClickEmissionTypes()
+    public async Task T11_SideMenu_ClickEmissionTypes()
     {
         const string expectedTitle = "Emission Types";
 
@@ -238,7 +258,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T11_SideMenu_ClickAliases()
+    public async Task T12_SideMenu_ClickAliases()
     {
         const string expectedTitle = "Aliases";
 
@@ -250,7 +270,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T12_SideMenu_ClickInvoiceUpload()
+    public async Task T13_SideMenu_ClickInvoiceUpload()
     {
         const string expectedTitle = "Invoice Upload";
 
@@ -262,7 +282,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T13_SideMenu_ClickTelemetryUpload()
+    public async Task T14_SideMenu_ClickTelemetryUpload()
     {
         const string expectedTitle = "Telemetry Upload";
 
@@ -274,7 +294,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T14_SideMenu_ClickUtilityBillUpload()
+    public async Task T15_SideMenu_ClickUtilityBillUpload()
     {
         const string expectedTitle = "Utility Bill Upload";
 
@@ -286,7 +306,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T15_SideMenu_ClickWasteReportUpload()
+    public async Task T16_SideMenu_ClickWasteReportUpload()
     {
         const string expectedTitle = "Waste Report Upload";
 
@@ -298,7 +318,19 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T16_SideMenu_ClickUnits()
+    public async Task T17_SideMenu_ClickFleetUpload()
+    {
+        const string expectedTitle = "Fleet Upload";
+
+        var sideMenuPage = new SideMenuPage(Fixture.Page);
+        await sideMenuPage.OpenAsync();
+        await sideMenuPage.ClickFleetUploadAsync();
+
+        (await sideMenuPage.GetPageTitleAsync()).Should().Be(expectedTitle);
+    }
+
+    [Test]
+    public async Task T18_SideMenu_ClickUnits()
     {
         const string expectedTitle = "Units";
 
@@ -310,7 +342,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T17_SideMenu_ClickUsers()
+    public async Task T19_SideMenu_ClickUsers()
     {
         const string expectedTitle = "Users";
 
@@ -322,7 +354,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T18_SideMenu_ClickDarkMode()
+    public async Task T20_SideMenu_ClickDarkMode()
     {
         const string expectedDarkBackground = "rgb(0, 0, 0)";
         const string expectedLightBackground = "rgb(255, 255, 255)";
@@ -341,7 +373,7 @@ public class SideMenuTests : BaseTest
     }
 
     [Test]
-    public async Task T19_SideMenu_ClickLogout()
+    public async Task T21_SideMenu_ClickLogout()
     {
         var sideMenuPage = new SideMenuPage(Fixture.Page);
         await sideMenuPage.OpenAsync();

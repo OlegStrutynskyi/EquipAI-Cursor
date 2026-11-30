@@ -1471,6 +1471,66 @@ public static class SqlHelper
         return rows;
     }
 
+    public static async Task<IReadOnlyList<FleetGridDbRow>> GetFleetGridRowsAsync(int year)
+    {
+        var rows = new List<FleetGridDbRow>();
+
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            """
+            SELECT v.Id, p.Code, p.Name, v.UnitNumber, v.Vin, v.Description,
+                   m.Miles, m.AssignedTo, m.UpdatedAt,
+                   m.Miles * (
+                       SELECT TOP (1) ef.Co2eTonnesPerActivityUnit
+                       FROM [factors].[EmissionFactor] AS ef
+                       INNER JOIN [factors].[FactorLibraryVersion] AS flv
+                           ON flv.Id = ef.FactorLibraryVersionId
+                          AND flv.Year = @year
+                          AND flv.IsDeleted = 0
+                       INNER JOIN [emissions].[EmissionType] AS t
+                           ON t.Id = ef.TypeId
+                          AND t.IsDeleted = 0
+                          AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
+                       INNER JOIN [emissions].[EmissionCategory] AS c
+                           ON c.Id = t.DefaultCategoryId
+                          AND c.IsDeleted = 0
+                          AND c.DisplayName = N'Direct Fleet Emissions'
+                       WHERE ef.IsDeleted = 0
+                   )
+            FROM [fleet].[VehicleYearMileage] AS m
+            INNER JOIN [fleet].[Vehicle] AS v
+                ON v.Id = m.VehicleId
+               AND v.IsDeleted = 0
+            LEFT JOIN [projects].[Project] AS p
+                ON p.Id = m.ProjectId
+            WHERE m.IsDeleted = 0
+              AND m.Year = @year
+            """,
+            connection);
+        command.Parameters.AddWithValue("@year", year);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            var id = Convert.ToInt64(reader.GetValue(0));
+            var projectCode = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
+            var projectName = reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim();
+            var unitNumber = reader.IsDBNull(3) ? string.Empty : reader.GetString(3).Trim();
+            var vin = reader.IsDBNull(4) ? string.Empty : reader.GetString(4).Trim();
+            var description = reader.IsDBNull(5) ? string.Empty : reader.GetString(5).Trim();
+            decimal? miles = reader.IsDBNull(6) ? null : Convert.ToDecimal(reader.GetValue(6));
+            var assignedTo = reader.IsDBNull(7) ? string.Empty : reader.GetString(7).Trim();
+            DateTime? importDate = reader.IsDBNull(8) ? null : ReadLocalDateTime(reader.GetValue(8));
+            decimal? co2e = reader.IsDBNull(9) ? null : Convert.ToDecimal(reader.GetValue(9));
+            rows.Add(new FleetGridDbRow(
+                id, projectCode, projectName, unitNumber, vin, description, miles, assignedTo, importDate, co2e));
+        }
+
+        return rows;
+    }
+
     public static async Task DeleteCustomFactorImportAsync(string batchId, int year = 2001)
     {
         await using var connection = new SqlConnection(Config.SqlConnectionString);
@@ -4264,6 +4324,18 @@ public sealed record TelemetryGridDbRow(
     DateTime? CreatedAt,
     string SourceType,
     long Id);
+
+public sealed record FleetGridDbRow(
+    long Id,
+    string ProjectCode,
+    string ProjectName,
+    string UnitNumber,
+    string Vin,
+    string Description,
+    decimal? Miles,
+    string AssignedTo,
+    DateTime? ImportDate,
+    decimal? Co2eTonnes);
 
 public sealed record WasteReportGridDbRow(
     long Id,
