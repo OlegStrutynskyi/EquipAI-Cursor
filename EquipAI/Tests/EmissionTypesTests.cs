@@ -1,3 +1,4 @@
+using System.Globalization;
 using EquipAI.Pages;
 using EquipAI.Utils;
 using FluentAssertions;
@@ -10,7 +11,7 @@ public class EmissionTypesTests : BaseTest
     public async Task T01_EmissionType_DefaultView()
     {
         const string expectedPageTitle = "Emission Types";
-        const string expectedMessage = "Manage fuel and emission type reference data used by imports and factors.";
+        const string expectedMessage = "Manage fuel and emission type reference data used by imports and factors. Reports use only each year's own factor, so a type without one counts as zero emissions for that year.";
 
         var emissionTypesPage = new EmissionTypesPage(Fixture.Page);
         await emissionTypesPage.OpenAsync();
@@ -42,6 +43,9 @@ public class EmissionTypesTests : BaseTest
             "CODE",
             "DISPLAY NAME",
             "DEFAULT UNIT",
+            "CATEGORY",
+            "SCOPE",
+            "LATEST FACTOR",
             "ACTIONS",
         };
 
@@ -69,33 +73,41 @@ public class EmissionTypesTests : BaseTest
     [Test]
     public async Task T05_EmissionType_Grid_Sorting()
     {
-        var columns = new[] { "CODE", "DISPLAY NAME", "DEFAULT UNIT" };
-
         var emissionTypesPage = new EmissionTypesPage(Fixture.Page);
         await emissionTypesPage.OpenAsync();
 
-        var emissionTypes = (await SqlHelper.GetEmissionTypeGridRowsAsync())
-            .Select(row => (row.Code, row.DisplayName, row.DefaultUnit))
+        var columns = await emissionTypesPage.GetSortableColumnHeadersAsync();
+        columns.Should().NotBeEmpty();
+        var headers = await emissionTypesPage.GetGridColumnHeadersAsync();
+        var actionsIndex = headers.ToList().FindIndex(header => header.Equals("ACTIONS", StringComparison.OrdinalIgnoreCase));
+        var dataColumnCount = actionsIndex >= 0 ? actionsIndex : headers.Count;
+        var emissionTypes = (await emissionTypesPage.GetAllGridCellRowsAsync())
+            .Select(row => DataCells(row, dataColumnCount))
             .ToList();
+        var codeIndex = headers.ToList().FindIndex(header => header.Equals("CODE", StringComparison.OrdinalIgnoreCase));
 
         foreach (var column in columns)
         {
+            var columnIndex = headers.ToList().FindIndex(header => header.Equals(column, StringComparison.OrdinalIgnoreCase));
             await emissionTypesPage.ClickGridColumnAsync(column);
             await AssertCurrentPageSortedAsync(
                 emissionTypesPage,
-                ExpectedSortedEmissionTypes(emissionTypes, column, ascending: true),
+                ExpectedSortedEmissionTypes(emissionTypes, column, columnIndex, codeIndex, ascending: true),
+                dataColumnCount,
                 $"{column} ASC");
 
             await emissionTypesPage.ClickGridColumnAsync(column);
             await AssertCurrentPageSortedAsync(
                 emissionTypesPage,
-                ExpectedSortedEmissionTypes(emissionTypes, column, ascending: false),
+                ExpectedSortedEmissionTypes(emissionTypes, column, columnIndex, codeIndex, ascending: false),
+                dataColumnCount,
                 $"{column} DESC");
 
             await emissionTypesPage.ClickGridColumnAsync(column);
             await AssertCurrentPageSortedAsync(
                 emissionTypesPage,
-                ExpectedSortedEmissionTypes(emissionTypes, "CODE", ascending: true),
+                ExpectedSortedEmissionTypes(emissionTypes, "CODE", codeIndex, codeIndex, ascending: true),
+                dataColumnCount,
                 $"{column} reset to CODE ASC");
         }
     }
@@ -140,9 +152,11 @@ public class EmissionTypesTests : BaseTest
         var expectedOptions = new[]
         {
             "KWH — Kilowatt-hour",
+            "MI — US Miles",
             "SQFT — Square foot",
             "T — Tonne",
             "US_GAL — US Gallon",
+            "USD — USD",
         };
 
         var emissionTypesPage = new EmissionTypesPage(Fixture.Page);
@@ -350,9 +364,7 @@ public class EmissionTypesTests : BaseTest
         await emissionTypesPage.OpenAsync();
         var editEmissionTypePage = await emissionTypesPage.ClickEditBtnAsync(Config.SetupCode1);
         await editEmissionTypePage.FillCodeAsync(Config.SetupCode2);
-        await editEmissionTypePage.ClickSaveEmissionTypeBtnAsync();
-
-        (await editEmissionTypePage.GetAlertMessageAsync()).Should().Be(expectedAlertMessage);
+        (await editEmissionTypePage.SaveAndGetAlertMessageAsync()).Should().Be(expectedAlertMessage);
     }
 
     [Test]
@@ -453,18 +465,16 @@ public class EmissionTypesTests : BaseTest
     [Test]
     public async Task T24_EmissionType_Deactivate_Click()
     {
-        const string expectedTitle = "Deactivate Emission Type";
-        var expectedMessage = $"Deactivate emission type {Config.SetupCode1}? It will no longer be available for new imports.";
+        var expectedMessage =
+            $"{Config.SetupCode1} is still in use, so it cannot be deactivated. Aliases: {Config.SetupAliasEmissionType} (Data Ingestion) , {Config.SetupAliasFactor1} (Catalog Factor Mapping) Move these to another emission type, or remove them, before deactivating.";
 
         var emissionTypesPage = new EmissionTypesPage(Fixture.Page);
         await emissionTypesPage.OpenAsync();
         await emissionTypesPage.ClickDeactivateBtnAsync(Config.SetupCode1);
 
-        (await emissionTypesPage.IsDeactivateDialogVisibleAsync()).Should().BeTrue();
-        (await emissionTypesPage.GetDeactivateDialogTitleAsync()).Should().Be(expectedTitle);
-        (await emissionTypesPage.GetDeactivateDialogMessageAsync()).Should().Be(expectedMessage);
-        (await emissionTypesPage.IsDeactivateDialogCancelBtnVisibleAsync()).Should().BeTrue();
-        (await emissionTypesPage.IsDeactivateDialogConfirmBtnVisibleAsync()).Should().BeTrue();
+        (await emissionTypesPage.IsDeactivateDialogVisibleAsync()).Should().BeFalse();
+        (await emissionTypesPage.GetDeactivateBlockedMessageAsync()).Should().Be(expectedMessage);
+        (await emissionTypesPage.IsDeactivateBlockedDismissBtnVisibleAsync()).Should().BeTrue();
     }
 
     [Test]
@@ -473,7 +483,7 @@ public class EmissionTypesTests : BaseTest
         var emissionTypesPage = new EmissionTypesPage(Fixture.Page);
         await emissionTypesPage.OpenAsync();
         await emissionTypesPage.ClickDeactivateBtnAsync(Config.SetupCode1);
-        await emissionTypesPage.ClickDeactivateDialogCancelBtnAsync();
+        await emissionTypesPage.ClickDeactivateBlockedDismissBtnAsync();
 
         (await emissionTypesPage.IsDeactivateDialogVisibleAsync()).Should().BeFalse();
         (await emissionTypesPage.IsCodeInGridAsync(Config.SetupCode1)).Should().BeTrue();
@@ -536,34 +546,118 @@ public class EmissionTypesTests : BaseTest
 
     private static async Task AssertCurrentPageSortedAsync(
         EmissionTypesPage emissionTypesPage,
-        IReadOnlyList<(string Code, string DisplayName, string DefaultUnit)> expected,
+        IReadOnlyList<string[]> expected,
+        int dataColumnCount,
         string because)
     {
-        var actual = await emissionTypesPage.GetCurrentPageGridRecordsAsync();
-        actual.Should().Equal(expected.Take(actual.Count), because);
+        var actual = (await emissionTypesPage.GetCurrentPageCellRowsAsync())
+            .Select(row => DataCells(row, dataColumnCount))
+            .ToList();
+        actual.Select(RowText).Should().Equal(expected.Take(actual.Count).Select(RowText), because);
     }
 
-    private static List<(string Code, string DisplayName, string DefaultUnit)> ExpectedSortedEmissionTypes(
-        IReadOnlyList<(string Code, string DisplayName, string DefaultUnit)> emissionTypes,
+    private static List<string[]> ExpectedSortedEmissionTypes(
+        IReadOnlyList<string[]> emissionTypes,
         string column,
+        int columnIndex,
+        int codeIndex,
         bool ascending)
     {
-        Func<(string Code, string DisplayName, string DefaultUnit), string> key = column switch
-        {
-            "CODE" => row => row.Code,
-            "DISPLAY NAME" => row => row.DisplayName,
-            "DEFAULT UNIT" => row => row.DefaultUnit,
-            _ => throw new ArgumentOutOfRangeException(nameof(column), column, "Unknown emission types grid column."),
-        };
+        if (column.Equals("LATEST FACTOR", StringComparison.OrdinalIgnoreCase))
+            return OrderByLatestFactor(emissionTypes, columnIndex, codeIndex, ascending).ToList();
 
-        var ordered = ascending
-            ? emissionTypes
-                .OrderBy(key, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(row => row.Code, StringComparer.OrdinalIgnoreCase)
-            : emissionTypes
-                .OrderByDescending(key, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(row => row.Code, StringComparer.OrdinalIgnoreCase);
+        var values = emissionTypes
+            .Select(row => Cell(row, columnIndex))
+            .Where(value => !IsBlankSortValue(value))
+            .ToList();
+        var numeric = values.Count > 0 && values.All(value => TryParseSortNumber(value, out _));
+
+        var ordered = numeric
+            ? OrderByNumber(emissionTypes, columnIndex, codeIndex, ascending)
+            : OrderByText(emissionTypes, columnIndex, codeIndex, ascending);
 
         return ordered.ToList();
+    }
+
+    private static IOrderedEnumerable<string[]> OrderByLatestFactor(
+        IReadOnlyList<string[]> emissionTypes,
+        int columnIndex,
+        int codeIndex,
+        bool ascending)
+    {
+        return ascending
+            ? emissionTypes
+                .OrderBy(row => LatestFactorRank(Cell(row, columnIndex)))
+                .ThenBy(row => Cell(row, codeIndex), StringComparer.InvariantCultureIgnoreCase)
+            : emissionTypes
+                .OrderByDescending(row => LatestFactorRank(Cell(row, columnIndex)))
+                .ThenBy(row => Cell(row, codeIndex), StringComparer.InvariantCultureIgnoreCase);
+    }
+
+    private static decimal LatestFactorRank(string value)
+    {
+        if (IsBlankSortValue(value) || value.Equals("No factors", StringComparison.OrdinalIgnoreCase))
+            return decimal.MinValue;
+
+        var year = System.Text.RegularExpressions.Regex.Match(value, @"\d{4}");
+        return year.Success
+            ? int.Parse(year.Value, CultureInfo.InvariantCulture)
+            : decimal.MinValue;
+    }
+
+    private static IOrderedEnumerable<string[]> OrderByText(
+        IReadOnlyList<string[]> emissionTypes,
+        int columnIndex,
+        int codeIndex,
+        bool ascending)
+    {
+        return ascending
+            ? emissionTypes
+                .OrderBy(row => Cell(row, columnIndex), StringComparer.InvariantCultureIgnoreCase)
+                .ThenBy(row => Cell(row, codeIndex), StringComparer.InvariantCultureIgnoreCase)
+            : emissionTypes
+                .OrderByDescending(row => Cell(row, columnIndex), StringComparer.InvariantCultureIgnoreCase)
+                .ThenBy(row => Cell(row, codeIndex), StringComparer.InvariantCultureIgnoreCase);
+    }
+
+    private static IOrderedEnumerable<string[]> OrderByNumber(
+        IReadOnlyList<string[]> emissionTypes,
+        int columnIndex,
+        int codeIndex,
+        bool ascending)
+    {
+        return ascending
+            ? emissionTypes
+                .OrderBy(row => SortNumber(Cell(row, columnIndex)))
+                .ThenBy(row => Cell(row, codeIndex), StringComparer.InvariantCultureIgnoreCase)
+            : emissionTypes
+                .OrderByDescending(row => SortNumber(Cell(row, columnIndex)))
+                .ThenBy(row => Cell(row, codeIndex), StringComparer.InvariantCultureIgnoreCase);
+    }
+
+    private static string[] DataCells(string[] row, int dataColumnCount) =>
+        row.Take(dataColumnCount).ToArray();
+
+    private static string RowText(string[] row) => string.Join(" | ", row);
+
+    private static string Cell(string[] row, int index) =>
+        index >= 0 && index < row.Length ? row[index] : string.Empty;
+
+    private static bool IsBlankSortValue(string value) =>
+        string.IsNullOrWhiteSpace(value) || value is "—" or "-";
+
+    private static decimal SortNumber(string value) =>
+        TryParseSortNumber(value, out var number) ? number : decimal.MinValue;
+
+    private static bool TryParseSortNumber(string value, out decimal number)
+    {
+        if (IsBlankSortValue(value))
+        {
+            number = default;
+            return false;
+        }
+
+        return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out number)
+            || decimal.TryParse(value, NumberStyles.Number, CultureInfo.CurrentCulture, out number);
     }
 }

@@ -3968,6 +3968,15 @@ public static class SqlHelper
                                    ON li.CategoryId = cLine.Id
                                WHERE li.InvoiceId = i.Id
                                  AND cLine.DisplayName IS NOT NULL
+                                 AND (
+                                       li.ApprovedActivityId IS NOT NULL
+                                       OR NOT EXISTS (
+                                           SELECT 1
+                                           FROM [invoices].[InvoiceLineItem] AS approvedLine
+                                           WHERE approvedLine.InvoiceId = i.Id
+                                             AND approvedLine.ApprovedActivityId IS NOT NULL
+                                       )
+                                     )
                            ) AS cat
                        ),
                        c.DisplayName) AS DisplayName,

@@ -12,11 +12,15 @@ public class EmissionTypesPage : BasePage
     private ILocator CodeCells => Page.Locator("//table[@class='table']//tr/td[1]");
     private ILocator DisplayNameCells => Page.Locator("//table[@class='table']//tr/td[2]");
     private ILocator DefaultUnitCells => Page.Locator("//table[@class='table']//tr/td[3]");
-    private ILocator DeactivateDialog => Page.Locator("//div[@role='alertdialog']");
-    private ILocator DeactivateDialogTitle => Page.Locator("//div[@role='alertdialog']//h2");
-    private ILocator DeactivateDialogMessage => Page.Locator("//div[@role='alertdialog']//p[@id='confirm-dialog-message']");
-    private ILocator DeactivateDialogCancelBtn => Page.Locator("//div[@role='alertdialog']//button[normalize-space()='Cancel']");
-    private ILocator DeactivateDialogConfirmBtn => Page.Locator("//div[@role='alertdialog']//button[normalize-space()='Deactivate']");
+    private ILocator DeactivateDialog => Page.Locator(
+        "//div[(@role='alertdialog' or @role='dialog' or contains(@class,'modal')) and .//button[contains(normalize-space(),'Deactivate')]]");
+    private ILocator DeactivateDialogTitle => DeactivateDialog.Locator("xpath=.//h2");
+    private ILocator DeactivateDialogMessage => DeactivateDialog.Locator("xpath=.//p[@id='confirm-dialog-message']");
+    private ILocator DeactivateDialogCancelBtn => DeactivateDialog.GetByRole(AriaRole.Button, new() { Name = "Cancel", Exact = true });
+    private ILocator DeactivateDialogConfirmBtn => DeactivateDialog.GetByRole(AriaRole.Button, new() { Name = "Deactivate", Exact = true });
+    private ILocator DeactivateBlockedAlert => Page.Locator("app-alert, .alert, [role='alert']")
+        .Filter(new LocatorFilterOptions { HasText = "cannot be deactivated" });
+    private ILocator DeactivateBlockedDismissBtn => DeactivateBlockedAlert.GetByRole(AriaRole.Button, new() { Name = "Dismiss", Exact = true });
     private ILocator NextPageBtn => Page.Locator("//button[normalize-space()='Next']").First;
     private ILocator SearchInput => Page.Locator("#admin-emission-types-search");
 
@@ -243,6 +247,48 @@ public class EmissionTypesPage : BasePage
             .ToList();
     }
 
+    public async Task<IReadOnlyList<string>> GetSortableColumnHeadersAsync()
+    {
+        await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        var headers = await Grid.Locator("thead th:has(button.table__sort)").AllInnerTextsAsync();
+        return headers
+            .Select(header => header.Trim())
+            .Where(header => !string.IsNullOrWhiteSpace(header))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<string[]>> GetCurrentPageCellRowsAsync()
+    {
+        await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return await ReadCurrentPageCellsAsync();
+    }
+
+    public async Task<IReadOnlyList<string[]>> GetAllGridCellRowsAsync()
+    {
+        await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await GoToFirstGridPageAsync();
+
+        var results = new List<string[]>();
+        var seenCodes = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            var pageRows = await ReadCurrentPageCellsAsync();
+            foreach (var row in pageRows)
+            {
+                var code = row.Length > 0 ? row[0] : string.Empty;
+                if (seenCodes.Add(code))
+                    results.Add(row);
+            }
+
+            var firstCode = pageRows.FirstOrDefault()?.ElementAtOrDefault(0) ?? string.Empty;
+            if (!await TryGoToNextGridPageAsync(firstCode))
+                break;
+        }
+
+        await GoToFirstGridPageAsync();
+        return results;
+    }
+
     public async Task<bool> IsCodeInGridAsync(string code)
     {
         await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -448,22 +494,28 @@ public class EmissionTypesPage : BasePage
         }
     }
 
-    private async Task<IReadOnlyList<(string Code, string DisplayName, string DefaultUnit)>> GetGridRecordsOnCurrentPageAsync()
+    private async Task<IReadOnlyList<string[]>> ReadCurrentPageCellsAsync()
     {
-        var rows = await Grid.EvaluateAsync<string[][]>(
+        return await Grid.EvaluateAsync<string[][]>(
             """
             table => [...table.querySelectorAll('tbody tr')]
               .filter(tr => !tr.querySelector(':scope > td .table__skeleton-bar'))
-              .map(tr => [...tr.querySelectorAll(':scope > td')].slice(0, 3).map(td => {
-                const rendered = (td.innerText || '').replace(/\u00a0/g, ' ').trim();
-                const title = (td.getAttribute('title') || td.querySelector('[title]')?.getAttribute('title') || '').replace(/\u00a0/g, ' ').trim();
-                const full = (td.textContent || '').replace(/\u00a0/g, ' ').trim();
+              .map(tr => [...tr.querySelectorAll(':scope > td')].map(td => {
+                const rendered = (td.innerText || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                const title = (td.getAttribute('title') || td.querySelector('[title]')?.getAttribute('title') || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                const full = (td.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
                 return [title, full, rendered].sort((a, b) => b.length - a.length)[0];
               }))
-              .filter(cells => cells.length >= 3 && cells[0])
+              .filter(cells => cells.length > 0 && cells[0])
             """);
+    }
+
+    private async Task<IReadOnlyList<(string Code, string DisplayName, string DefaultUnit)>> GetGridRecordsOnCurrentPageAsync()
+    {
+        var rows = await ReadCurrentPageCellsAsync();
 
         return rows
+            .Where(cells => cells.Length >= 3)
             .Select(cells => (
                 Code: cells[0],
                 DisplayName: cells.Length > 1 ? cells[1] : string.Empty,
@@ -635,7 +687,28 @@ public class EmissionTypesPage : BasePage
         var row = await FindRowByCodeAcrossPagesAsync(code)
             ?? throw new InvalidOperationException($"Code '{code}' was not found in the emission types grid.");
         await row.GetByRole(AriaRole.Button, new() { Name = "Deactivate" }).ClickAsync();
-        await DeactivateDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await DeactivateDialog.Or(DeactivateBlockedAlert).WaitForAsync(new LocatorWaitForOptions
+        {
+            State = WaitForSelectorState.Visible,
+        });
+    }
+
+    public async Task<string> GetDeactivateBlockedMessageAsync()
+    {
+        await DeactivateBlockedAlert.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        var content = DeactivateBlockedAlert.Locator(".alert__content, .alert__body");
+        var text = await content.CountAsync() > 0
+            ? await content.First.InnerTextAsync()
+            : await DeactivateBlockedAlert.InnerTextAsync();
+        return NormalizeGridText(text);
+    }
+
+    public Task<bool> IsDeactivateBlockedDismissBtnVisibleAsync() => DeactivateBlockedDismissBtn.IsVisibleAsync();
+
+    public async Task ClickDeactivateBlockedDismissBtnAsync()
+    {
+        await DeactivateBlockedDismissBtn.ClickAsync();
+        await DeactivateBlockedAlert.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
     }
 
     private async Task RestoreSearchAsync(string previousSearch)

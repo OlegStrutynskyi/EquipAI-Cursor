@@ -29,19 +29,18 @@ public class ProjectsTests : BaseTest
 
         var projectsPage = new ProjectsPage(Fixture.Page);
         await projectsPage.OpenAsync();
+        var synchDateBefore = await projectsPage.WaitForSettledSynchDateAsync();
+        var startedAt = DateTime.Now;
         await projectsPage.ClickSynchronizeFromProcoreBtnAsync();
         await projectsPage.WaitForSynchDateTextAsync(synchronizingText);
 
         (await projectsPage.GetSynchDateTextAsync()).Should().Be(synchronizingText);
 
-        var actualSynchDate = await projectsPage.WaitForSynchDateChangedFromAsync(synchronizingText);
+        var actualSynchDate = await projectsPage.WaitForSynchDateChangedFromAsync(
+            synchronizingText,
+            synchDateBefore);
         var completedAt = DateTime.Now;
-        var acceptedSynchDates = new[]
-        {
-            FormatSynchDate(completedAt.AddMinutes(-1)),
-            FormatSynchDate(completedAt),
-            FormatSynchDate(completedAt.AddMinutes(1)),
-        };
+        var acceptedSynchDates = AcceptedSynchDates(startedAt, completedAt).ToArray();
         actualSynchDate.Should().BeOneOf(acceptedSynchDates);
     }
 
@@ -175,6 +174,19 @@ public class ProjectsTests : BaseTest
     }
 
     private static string FormatSynchDate(DateTime value) => ProjectsPage.FormatSynchDate(value);
+
+    private static IEnumerable<string> AcceptedSynchDates(DateTime startedAt, DateTime completedAt)
+    {
+        var from = startedAt.AddMinutes(-1);
+        var to = completedAt.AddMinutes(1);
+        var cursor = new DateTime(from.Year, from.Month, from.Day, from.Hour, from.Minute, 0);
+        var last = new DateTime(to.Year, to.Month, to.Day, to.Hour, to.Minute, 0);
+        while (cursor <= last)
+        {
+            yield return FormatSynchDate(cursor);
+            cursor = cursor.AddMinutes(1);
+        }
+    }
 
     private static string FormatProjectStartDate(DateTime value) =>
         value.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);

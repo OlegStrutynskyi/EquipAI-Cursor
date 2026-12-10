@@ -17,7 +17,6 @@ public class SideMenuTests : BaseTest
             "Vehicles",
             "Emission Hub",
             "Data Hub",
-            "Reports",
             "Units",
             "Users",
             "Dark Mode",
@@ -68,7 +67,6 @@ public class SideMenuTests : BaseTest
 
             (await sideMenuPage.IsLinkVisibleAsync("Company Dashboard")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Data Hub")).Should().BeTrue();
-            (await sideMenuPage.IsLinkVisibleAsync("Reports")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Dark Mode")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Logout")).Should().BeTrue();
 
@@ -109,7 +107,6 @@ public class SideMenuTests : BaseTest
 
             (await sideMenuPage.IsLinkVisibleAsync("Company Dashboard")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Users")).Should().BeTrue();
-            (await sideMenuPage.IsLinkVisibleAsync("Reports")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Dark Mode")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Logout")).Should().BeTrue();
 
@@ -149,7 +146,6 @@ public class SideMenuTests : BaseTest
             (await sideMenuPage.IsLinkVisibleAsync("Projects")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Offices")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Vehicles")).Should().BeTrue();
-            (await sideMenuPage.IsLinkVisibleAsync("Reports")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Dark Mode")).Should().BeTrue();
             (await sideMenuPage.IsLinkVisibleAsync("Logout")).Should().BeTrue();
 

@@ -16,7 +16,7 @@ public class FactorImportTests : BaseTest
         const string expectedMessage1 =
             "Custom files must start with title Custom Emission Factors and the fixed header row (Activity, Fuel, Unit, kgCO2e, gas columns). Pick the library year on upload — it is not read from the sheet.";
         const string expectedMessage2 =
-            "Fuel-to-emission-type mappings for factor materialization are edited under Aliases (emission types, CatalogFactorMapping context, FactorSource EPA/DEFRA/Custom). Unit spellings use the global unit aliases. If materialization fails after upload, the raw batch is still kept — fix aliases, then re-upload the same file (or save an alias change) to rematerialize.";
+            "Each upload merges into the factors already loaded for that source and year: new factors are added, changed values are updated, and factors that are not in the file stay.";
 
         var factorImportPage = new FactorImportPage(Fixture.Page);
         await factorImportPage.OpenAsync();
@@ -68,6 +68,7 @@ public class FactorImportTests : BaseTest
             "SOURCE",
             "YEAR",
             "LIBRARY",
+            "CITATION",
             "LINES",
             "CREATED",
         };
@@ -331,7 +332,7 @@ public class FactorImportTests : BaseTest
         const string expectedOutcome = "Created";
         const string expectedSource = "EPA";
         const string expectedYear = "2001";
-        const string expectedLineCount = "63";
+        const string expectedLineCount = "91";
         const string expectedLibrary = "factors-2001";
         var expectedCreatedDate = DateTime.Now.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
         string? batchId = null;
@@ -425,7 +426,7 @@ public class FactorImportTests : BaseTest
         const string expectedOutcome = "Created";
         const string expectedSource = "DEFRA";
         const string expectedYear = "2001";
-        const string expectedLineCount = "513";
+        const string expectedLineCount = "542";
         const string expectedLibrary = "factors-2001";
         var expectedCreatedDate = DateTime.Now.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
         string? batchId = null;

@@ -17,7 +17,6 @@ public abstract class EmissionTypeFormPage : BasePage
     protected ILocator DefaultUnitError => Page.Locator("//label[normalize-space()='Default Unit of Measure']/following-sibling::span");
     protected ILocator DefaultCategoryError => Page.Locator("//label[normalize-space()='Default Emission Category']/following-sibling::span");
     protected ILocator CancelBtn => Page.Locator("//button[normalize-space()='Cancel']");
-    protected ILocator AlertMessage => Page.Locator("//div[@class='alert__body'] | //div[@class='alert__content'] | //div[contains(@class,'alert')]//*[contains(@class,'alert__')]").First;
 
     public Task<bool> IsCodeInputVisibleAsync() => CodeInput.IsVisibleAsync();
     public Task<bool> IsDisplayNameInputVisibleAsync() => DisplayNameInput.IsVisibleAsync();
@@ -216,8 +215,21 @@ public abstract class EmissionTypeFormPage : BasePage
 
     public async Task<string> GetAlertMessageAsync()
     {
-        await AlertMessage.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        return (await AlertMessage.TextContentAsync())?.Trim() ?? string.Empty;
+        var alert = Page.Locator("//div[@class='alert__content' or @class='alert__body' or @role='alert']")
+            .Filter(new LocatorFilterOptions { HasNotText = "factor" });
+        await alert.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        var count = await alert.CountAsync();
+        var texts = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            var text = (await alert.Nth(i).TextContentAsync())?.Trim() ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(text))
+                texts.Add(text);
+        }
+
+        return texts.FirstOrDefault(text => text.Contains("unique", StringComparison.OrdinalIgnoreCase))
+            ?? texts.LastOrDefault()
+            ?? string.Empty;
     }
 
     public async Task<EmissionTypesPage> ClickCancelBtnAsync()

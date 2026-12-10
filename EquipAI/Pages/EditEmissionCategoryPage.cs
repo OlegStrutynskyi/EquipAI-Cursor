@@ -16,6 +16,11 @@ public class EditEmissionCategoryPage : BasePage
     private ILocator DisplayNameError => Page.Locator("//label[normalize-space()='Display Name']/following-sibling::span");
     private ILocator SaveCategoryBtn => Page.Locator("//button[normalize-space()='Save category']");
     private ILocator CancelBtn => Page.Locator("//button[normalize-space()='Cancel']");
+    private ILocator ChangeGhgScopeDialog => Page.Locator(
+        "//h2[normalize-space()='Change GHG Scope?']/ancestor::div[@role='alertdialog' or @role='dialog' or contains(@class,'modal')][1]");
+    private ILocator ChangeGhgScopeDialogTitle => ChangeGhgScopeDialog.Locator("xpath=.//h2");
+    private ILocator ChangeGhgScopeDialogMessage => ChangeGhgScopeDialog.Locator("xpath=.//p[@id='confirm-dialog-message']");
+    private ILocator ChangeGhgScopeDialogCancelBtn => ChangeGhgScopeDialog.GetByRole(AriaRole.Button, new() { Name = "Cancel", Exact = true });
 
     public async Task WaitForLoadedAsync()
     {
@@ -114,13 +119,41 @@ public class EditEmissionCategoryPage : BasePage
     public async Task<EmissionCategoriesPage> SaveCategoryAsync()
     {
         await SaveCategoryBtn.ClickAsync();
-        await Page.WaitForURLAsync(
-            url => url.Contains("/admin/emission-categories", StringComparison.OrdinalIgnoreCase)
-                   && !url.Contains("/edit", StringComparison.OrdinalIgnoreCase),
-            new PageWaitForURLOptions { Timeout = 60_000 });
-        var emissionCategoriesPage = new EmissionCategoriesPage(Page);
-        await emissionCategoriesPage.WaitForLoadedAsync();
-        return emissionCategoriesPage;
+        return await WaitForCategoriesListAsync();
+    }
+
+    public async Task WaitForChangeGhgScopeDialogAsync() =>
+        await ChangeGhgScopeDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+    public Task<bool> IsChangeGhgScopeDialogVisibleAsync() => ChangeGhgScopeDialog.IsVisibleAsync();
+
+    public async Task<string> GetChangeGhgScopeDialogTitleAsync()
+    {
+        await ChangeGhgScopeDialogTitle.WaitForAsync();
+        return (await ChangeGhgScopeDialogTitle.TextContentAsync())?.Trim() ?? string.Empty;
+    }
+
+    public async Task<string> GetChangeGhgScopeDialogMessageAsync()
+    {
+        await ChangeGhgScopeDialogMessage.WaitForAsync();
+        return (await ChangeGhgScopeDialogMessage.TextContentAsync())?.Trim() ?? string.Empty;
+    }
+
+    public Task<bool> IsChangeGhgScopeDialogCancelBtnVisibleAsync() => ChangeGhgScopeDialogCancelBtn.IsVisibleAsync();
+
+    public Task<bool> IsMoveToScopeBtnVisibleAsync(string scope) =>
+        MoveToScopeBtn(scope).IsVisibleAsync();
+
+    public async Task ClickChangeGhgScopeDialogCancelBtnAsync()
+    {
+        await ChangeGhgScopeDialogCancelBtn.ClickAsync();
+        await ChangeGhgScopeDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
+
+    public async Task<EmissionCategoriesPage> ClickMoveToScopeBtnAsync(string scope)
+    {
+        await MoveToScopeBtn(scope).ClickAsync();
+        return await WaitForCategoriesListAsync();
     }
 
     public async Task<string> GetDisplayNameErrorAsync()
@@ -145,6 +178,20 @@ public class EditEmissionCategoryPage : BasePage
 
         await GhgScopeDropdown.ClickAsync();
         await SearchableSelectList.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+    }
+
+    private ILocator MoveToScopeBtn(string scope) =>
+        ChangeGhgScopeDialog.GetByRole(AriaRole.Button, new() { Name = $"Move to {scope}", Exact = true });
+
+    private async Task<EmissionCategoriesPage> WaitForCategoriesListAsync()
+    {
+        await Page.WaitForURLAsync(
+            url => url.Contains("/admin/emission-categories", StringComparison.OrdinalIgnoreCase)
+                   && !url.Contains("/edit", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForURLOptions { Timeout = 60_000 });
+        var emissionCategoriesPage = new EmissionCategoriesPage(Page);
+        await emissionCategoriesPage.WaitForLoadedAsync();
+        return emissionCategoriesPage;
     }
 
     private async Task WaitForSearchableSelectToCloseAsync()

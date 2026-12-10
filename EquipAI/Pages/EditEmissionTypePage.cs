@@ -27,6 +27,17 @@ public class EditEmissionTypePage : EmissionTypeFormPage
         await SaveEmissionTypeBtn.ClickAsync();
     }
 
+    public async Task<string> SaveAndGetAlertMessageAsync()
+    {
+        var response = Page.WaitForResponseAsync(
+            candidate => candidate.Url.Contains("/api/admin/reference-data/emission-types", StringComparison.OrdinalIgnoreCase)
+                         && candidate.Request.Method is "PUT" or "POST",
+            new PageWaitForResponseOptions { Timeout = 30_000 });
+        await SaveEmissionTypeBtn.ClickAsync();
+        await response;
+        return await GetAlertMessageAsync();
+    }
+
     public async Task<EmissionTypesPage> SaveEmissionTypeAsync()
     {
         await SaveEmissionTypeBtn.ClickAsync();

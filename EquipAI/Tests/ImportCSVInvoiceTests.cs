@@ -147,7 +147,15 @@ public class ImportCSVInvoiceTests : BaseTest
     {
         await AssertImportAlertAsync(
             "scv-invoice-multiple-errors.csv",
-            "ProjectCode is required on row 1. InvoiceDate is required on row 1. CurrencyCode is required on row 1. TotalCost is required on row 1. Row 2: Quantity is required. Row 3: UnitOfMeasure is required. Row 5: EmissionTypeCode is required.");
+            """
+            ProjectCode is required on row 1.
+            InvoiceDate is required on row 1.
+            CurrencyCode is required on row 1.
+            TotalCost is required on row 1.
+            Row 2: Quantity is required.
+            Row 3: UnitOfMeasure is required.
+            Row 5: EmissionTypeCode is required.
+            """);
     }
 
     [Test]

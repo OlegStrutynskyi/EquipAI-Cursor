@@ -160,19 +160,79 @@ public class ProjectsPage : BasePage
         throw new TimeoutException($"Synch date did not become '{expectedText}'. Actual: '{await GetSynchDateTextAsync()}'.");
     }
 
-    public async Task<string> WaitForSynchDateChangedFromAsync(string previousText)
+    public async Task<string> WaitForSettledSynchDateAsync()
     {
-        var deadline = DateTime.UtcNow.AddMinutes(3);
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        string? stable = null;
+        var stableSince = DateTime.UtcNow;
         while (DateTime.UtcNow < deadline)
         {
             var text = await GetSynchDateTextAsync();
-            if (!string.Equals(text, previousText, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(text))
+            if (IsSettledSynchText(text) && string.Equals(text, stable, StringComparison.Ordinal))
+            {
+                if (DateTime.UtcNow - stableSince >= TimeSpan.FromMilliseconds(400))
+                    return text;
+            }
+            else if (IsSettledSynchText(text))
+            {
+                stable = text;
+                stableSince = DateTime.UtcNow;
+            }
+            else
+            {
+                stable = null;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return await GetSynchDateTextAsync();
+    }
+
+    public async Task<string> WaitForSynchDateChangedFromAsync(string previousText, string? textBeforeClick = null)
+    {
+        var deadline = DateTime.UtcNow.AddMinutes(3);
+        DateTime? unchangedSince = null;
+        while (DateTime.UtcNow < deadline)
+        {
+            var text = await GetSynchDateTextAsync();
+            var finishedSynchronizing = !string.Equals(text, previousText, StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(text);
+            var sameAsBeforeClick = textBeforeClick is not null
+                && string.Equals(text, textBeforeClick, StringComparison.Ordinal);
+
+            if (finishedSynchronizing && !sameAsBeforeClick)
                 return FormatSynchDateForUser(text);
 
-            await Task.Delay(500);
+            if (finishedSynchronizing && sameAsBeforeClick && IsRecentSynchDate(text))
+            {
+                unchangedSince ??= DateTime.UtcNow;
+                if (DateTime.UtcNow - unchangedSince >= TimeSpan.FromSeconds(5))
+                    return FormatSynchDateForUser(text);
+            }
+            else
+            {
+                unchangedSince = null;
+            }
+
+            await Task.Delay(300);
         }
 
         throw new TimeoutException($"Synch date stayed '{previousText}'.");
+    }
+
+    private static bool IsSettledSynchText(string text) =>
+        !string.IsNullOrWhiteSpace(text)
+        && !text.Equals("Synchronizing from Procore...", StringComparison.Ordinal)
+        && !text.Equals("Has not been run yet", StringComparison.Ordinal);
+
+    private static bool IsRecentSynchDate(string text)
+    {
+        if (!TryParseSynchDate(text, out var date))
+            return false;
+
+        var delta = DateTime.Now - date;
+        return delta <= TimeSpan.FromMinutes(2) && delta >= TimeSpan.FromMinutes(-1);
     }
 
     public static string FormatSynchDate(DateTime value) =>

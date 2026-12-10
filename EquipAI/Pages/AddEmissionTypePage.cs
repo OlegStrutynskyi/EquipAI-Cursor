@@ -18,6 +18,20 @@ public class AddEmissionTypePage : EmissionTypeFormPage
     public async Task<EmissionTypesPage> CreateEmissionTypeAsync()
     {
         await CreateEmissionTypeBtn.ClickAsync();
-        return await ReturnToEmissionTypesAsync();
+        await Page.WaitForURLAsync(
+            url => url.Contains("/admin/emission-types", StringComparison.OrdinalIgnoreCase)
+                   && !url.Contains("/new", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForURLOptions { Timeout = 60_000 });
+
+        if (Page.Url.Contains("/edit", StringComparison.OrdinalIgnoreCase))
+        {
+            var editEmissionTypePage = new EditEmissionTypePage(Page);
+            await editEmissionTypePage.WaitForLoadedAsync();
+            return await editEmissionTypePage.ClickCancelBtnAsync();
+        }
+
+        var emissionTypesPage = new EmissionTypesPage(Page);
+        await emissionTypesPage.WaitForLoadedAsync();
+        return emissionTypesPage;
     }
 }

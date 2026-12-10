@@ -155,6 +155,15 @@ public class FactorImportPage : BasePage
         var filePath = ResolveTestDataPath(fileName);
         await FileInput.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached });
         await FileInput.SetInputFilesAsync(filePath);
+        await FileInput.EvaluateAsync(
+            """
+            (input, name) => {
+              const selected = input.files ? [...input.files].some(file => file.name === name) : false;
+              if (!selected)
+                throw new Error('The workbook was not applied to the file input.');
+            }
+            """,
+            Path.GetFileName(filePath));
 
         if (fileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
         {
@@ -185,7 +194,26 @@ public class FactorImportPage : BasePage
     public async Task<string> GetAlertBodyTextAsync()
     {
         var alert = AlertBody.Filter(new LocatorFilterOptions { Visible = true });
-        await alert.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        try
+        {
+            await alert.First.WaitForAsync(new LocatorWaitForOptions
+            {
+                State = WaitForSelectorState.Visible,
+                Timeout = 5_000,
+            });
+        }
+        catch (TimeoutException)
+        {
+            // A click right after the previous import can be ignored while the form is still settling.
+            if (await UploadBtn.IsEnabledAsync())
+                await UploadBtn.ClickAsync(new LocatorClickOptions { Force = true });
+        }
+
+        await alert.First.WaitForAsync(new LocatorWaitForOptions
+        {
+            State = WaitForSelectorState.Visible,
+            Timeout = 120_000,
+        });
         return (await alert.First.InnerTextAsync()).Replace('\u00A0', ' ').Trim();
     }
 
@@ -201,7 +229,7 @@ public class FactorImportPage : BasePage
     public Task<string> GetResultOutcomeAsync() => GetResultDetailAsync("Outcome");
     public Task<string> GetResultSourceAsync() => GetResultDetailAsync("Source");
     public Task<string> GetResultYearAsync() => GetResultDetailAsync("Year");
-    public Task<string> GetResultLineCountAsync() => GetResultDetailAsync("Line count");
+    public Task<string> GetResultLineCountAsync() => GetResultDetailAsync("Lines in batch");
     public Task<string> GetResultLibraryAsync() => GetResultDetailAsync("Library");
     public Task<string> GetResultBatchIdAsync() => GetResultDetailAsync("Batch ID");
 

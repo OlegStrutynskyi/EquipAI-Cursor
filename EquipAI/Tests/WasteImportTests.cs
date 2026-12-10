@@ -11,7 +11,7 @@ public class WasteImportTests : BaseTest
     {
         const string expectedTitle = "Import Waste Report";
         const string expectedMessage =
-            "Upload an Excel (.xlsx or .xls) file. Company is read from cell A1 (you can edit it after preview). Column headers must be on row 6. Review the recognized rows and Company before saving. Reporting month on each row comes from that row's haul date.";
+            "Upload an Excel (.xlsx or .xls) file. Company is read from the worksheet or file name (you can edit it after preview). Column headers are detected in the first 15 rows (Republic reports usually use row 6). Review the recognized rows and Company before saving. Reporting month on each row comes from that row's haul date (or Year + Month on diversion reports).";
 
         var importPage = new ImportPage(Fixture.Page);
         await importPage.OpenWasteAsync();

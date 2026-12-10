@@ -1079,7 +1079,16 @@ public class AliasesTests : BaseTest
             _ => throw new ArgumentOutOfRangeException(nameof(column), column, "Unknown aliases grid column."),
         };
 
-        var ordered = OrderByText(aliases, key, ascending, alias => alias.AliasText, alias => alias.ResolvesTo);
+        var comparer = column == "RESOLVES TO"
+            ? StringComparer.InvariantCultureIgnoreCase
+            : StringComparer.OrdinalIgnoreCase;
+        var ordered = OrderByText(
+            aliases,
+            key,
+            ascending,
+            comparer,
+            alias => alias.AliasText,
+            alias => alias.ResolvesTo);
         return ordered
             .Select(alias => new AliasUnitGridRow
             {
@@ -1128,14 +1137,22 @@ public class AliasesTests : BaseTest
         IReadOnlyList<T> rows,
         Func<T, string> key,
         bool ascending,
+        params Func<T, string>[] tieBreakers) =>
+        OrderByText(rows, key, ascending, StringComparer.OrdinalIgnoreCase, tieBreakers);
+
+    private static IEnumerable<T> OrderByText<T>(
+        IReadOnlyList<T> rows,
+        Func<T, string> key,
+        bool ascending,
+        StringComparer comparer,
         params Func<T, string>[] tieBreakers)
     {
         IOrderedEnumerable<T> ordered = ascending
-            ? rows.OrderBy(key, StringComparer.OrdinalIgnoreCase)
-            : rows.OrderByDescending(key, StringComparer.OrdinalIgnoreCase);
+            ? rows.OrderBy(key, comparer)
+            : rows.OrderByDescending(key, comparer);
 
         foreach (var tieBreaker in tieBreakers)
-            ordered = ordered.ThenBy(tieBreaker, StringComparer.OrdinalIgnoreCase);
+            ordered = ordered.ThenBy(tieBreaker, comparer);
 
         return ordered;
     }

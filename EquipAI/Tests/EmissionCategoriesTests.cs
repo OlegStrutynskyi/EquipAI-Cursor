@@ -10,7 +10,7 @@ public class EmissionCategoriesTests : BaseTest
     public async Task T01_EmissionCategories_DefaultView()
     {
         const string expectedPageTitle = "Emission Categories";
-        const string expectedMessage = "Edit display names and GHG scopes for the stable emission category catalog.";
+        const string expectedMessage = "Edit display names and GHG scopes for the stable emission category catalog. Categories cannot be added or removed here: reports, dashboards and imports are built on this fixed list, so it changes with a release, not in the app.";
 
         var emissionCategoriesPage = new EmissionCategoriesPage(Fixture.Page);
         await emissionCategoriesPage.OpenAsync();
@@ -169,6 +169,7 @@ public class EmissionCategoriesTests : BaseTest
     {
         var updatedDisplayName = $"Name{DateTime.Now:yyyyMMddHHmmss}";
         object? emissionCategoryId = null;
+        const string expectedDialogTitle = "Change GHG Scope?";
 
         var emissionCategoriesPage = new EmissionCategoriesPage(Fixture.Page);
         await emissionCategoriesPage.OpenAsync();
@@ -183,7 +184,37 @@ public class EmissionCategoriesTests : BaseTest
             await editEmissionCategoryPage.ClearDisplayNameAsync();
             await editEmissionCategoryPage.FillDisplayNameAsync(updatedDisplayName);
             var updatedGhgScope = await editEmissionCategoryPage.SelectAnyOtherGhgScopeAsync(originalGhgScope);
-            emissionCategoriesPage = await editEmissionCategoryPage.SaveCategoryAsync();
+            var selectedGhgScope = updatedGhgScope;
+            await editEmissionCategoryPage.ClickSaveCategoryBtnAsync();
+
+            var expectedDialogMessage =
+                $"Every report will move all emissions in \"{updatedDisplayName}\", including past years, from {originalGhgScope} to {selectedGhgScope}. Totals already shared outside EquipAI will no longer match.";
+
+            await editEmissionCategoryPage.WaitForChangeGhgScopeDialogAsync();
+            (await editEmissionCategoryPage.IsChangeGhgScopeDialogVisibleAsync()).Should().BeTrue();
+            (await editEmissionCategoryPage.GetChangeGhgScopeDialogTitleAsync()).Should().Be(expectedDialogTitle);
+            (await editEmissionCategoryPage.GetChangeGhgScopeDialogMessageAsync()).Should().Be(expectedDialogMessage);
+            (await editEmissionCategoryPage.IsChangeGhgScopeDialogCancelBtnVisibleAsync()).Should().BeTrue();
+            (await editEmissionCategoryPage.IsMoveToScopeBtnVisibleAsync(selectedGhgScope)).Should().BeTrue();
+
+            await editEmissionCategoryPage.ClickChangeGhgScopeDialogCancelBtnAsync();
+            (await editEmissionCategoryPage.IsChangeGhgScopeDialogVisibleAsync()).Should().BeFalse();
+            (await editEmissionCategoryPage.GetGhgScopeAsync()).Should().Be(selectedGhgScope);
+
+            updatedGhgScope = await editEmissionCategoryPage.SelectAnyOtherGhgScopeAsync(selectedGhgScope);
+            await editEmissionCategoryPage.ClickSaveCategoryBtnAsync();
+
+            expectedDialogMessage =
+                $"Every report will move all emissions in \"{updatedDisplayName}\", including past years, from {originalGhgScope} to {updatedGhgScope}. Totals already shared outside EquipAI will no longer match.";
+
+            await editEmissionCategoryPage.WaitForChangeGhgScopeDialogAsync();
+            (await editEmissionCategoryPage.IsChangeGhgScopeDialogVisibleAsync()).Should().BeTrue();
+            (await editEmissionCategoryPage.GetChangeGhgScopeDialogTitleAsync()).Should().Be(expectedDialogTitle);
+            (await editEmissionCategoryPage.GetChangeGhgScopeDialogMessageAsync()).Should().Be(expectedDialogMessage);
+            (await editEmissionCategoryPage.IsChangeGhgScopeDialogCancelBtnVisibleAsync()).Should().BeTrue();
+            (await editEmissionCategoryPage.IsMoveToScopeBtnVisibleAsync(updatedGhgScope)).Should().BeTrue();
+
+            emissionCategoriesPage = await editEmissionCategoryPage.ClickMoveToScopeBtnAsync(updatedGhgScope);
 
             (await emissionCategoriesPage.IsEditButtonVisibleForRowAsync(updatedDisplayName, updatedGhgScope)).Should().BeTrue();
 

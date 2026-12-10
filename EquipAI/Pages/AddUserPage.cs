@@ -12,9 +12,9 @@ public class AddUserPage : BasePage
     private ILocator EmailInput => Page.Locator("//input[@id='user-email']");
     private ILocator FirstNameInput => Page.Locator("//input[@id='user-first-name']");
     private ILocator LastNameInput => Page.Locator("//input[@id='user-last-name']");
-    private ILocator RolesSection => Page.Locator("//fieldset[@class='admin-user-edit__roles']");
-    private ILocator RolesLegend => Page.Locator("//fieldset[@class='admin-user-edit__roles']/legend");
-    private ILocator RoleOptions => Page.Locator("//fieldset[@class='admin-user-edit__roles']/label");
+    private ILocator RolesSection => Page.Locator("//fieldset[contains(@class,'admin-user-edit__roles')]");
+    private ILocator RolesLegend => Page.Locator("//fieldset[contains(@class,'admin-user-edit__roles')]/legend");
+    private ILocator RoleOptions => Page.Locator("//fieldset[contains(@class,'admin-user-edit__roles')]/label");
     private ILocator CreateUserBtn => Page.Locator("//button[normalize-space()='Create user']");
     private ILocator CancelBtn => Page.Locator("//button[normalize-space()='Cancel']");
     private ILocator EmailError => Page.Locator("//input[@id='user-email']/following-sibling::span[@class='form-hint form-hint--error']");

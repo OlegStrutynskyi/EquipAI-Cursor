@@ -649,7 +649,8 @@ public class ProjectDashboardTests_Haskell : BaseTest
             expected = dbRows
                 .Select((row, index) => ToOfficesCardRow(
                     row,
-                    index < actual.Count ? actual[index].TonnesPerSquareFoot : null))
+                    index < actual.Count ? actual[index].TonnesPerSquareFoot : null,
+                    index < actual.Count ? actual[index].Tonnes : null))
                 .ToList();
             if (actual.SequenceEqual(expected))
                 break;
@@ -662,7 +663,8 @@ public class ProjectDashboardTests_Haskell : BaseTest
 
     private static ProjectOfficesCardGridRow ToOfficesCardRow(
         ProjectOfficesDashboardDbRow row,
-        string? displayedTonnesPerSquareFoot = null)
+        string? displayedTonnesPerSquareFoot = null,
+        string? displayedTonnes = null)
     {
         var location = string.Join(", ", new[] { row.City, row.StateProvince }.Where(part => !string.IsNullOrWhiteSpace(part)));
         var office = string.IsNullOrWhiteSpace(location) ? row.Name : $"{row.Name} {location}";
@@ -672,16 +674,22 @@ public class ProjectDashboardTests_Haskell : BaseTest
             FormatOfficeArea(row.AreaSquareFeet),
             row.Method.ToUpperInvariant(),
             FormatEmpty(row.EmissionTypes),
-            FormatOfficeTonnes(row.TotalCo2eTonnes),
+            FormatOfficeTonnes(row.TotalCo2eTonnes, displayedTonnes),
             FormatOfficeTonnesPerSqFt(row.TotalPerSqFt, displayedTonnesPerSquareFoot));
     }
 
     private static string FormatOfficeArea(decimal? area) =>
         area?.ToString("#,##0.00", CultureInfo.InvariantCulture) ?? "—";
 
-    private static string FormatOfficeTonnes(decimal tonnes) =>
-        Math.Round(tonnes, 1, MidpointRounding.AwayFromZero)
+    private static string FormatOfficeTonnes(decimal tonnes, string? displayed = null)
+    {
+        const int decimals = 1;
+        if (DisplayedTonnesPerSqFtMatches(tonnes, displayed, decimals))
+            return displayed!.Trim();
+
+        return Math.Round(tonnes, decimals, MidpointRounding.AwayFromZero)
             .ToString("#,##0.0", CultureInfo.InvariantCulture);
+    }
 
     private static string FormatOfficeTonnesPerSqFt(decimal? tonnesPerSqFt, string? displayed = null)
     {

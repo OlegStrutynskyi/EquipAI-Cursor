@@ -1092,7 +1092,7 @@ public class TelemetryImportTests : BaseTest
     {
         const string fileName = "Custom_08_26_UnknownProject.xlsx";
         const string expectedAlert =
-            "They'll be saved under the corporate fallback location. Choose a location from the dropdown, or add a project alias to attribute them automatically.";
+            "They'll be saved under the corporate fallback location. Choose a location from the dropdown: other rows with the same Location change with it, and after you save you can keep the choice as a project alias for future imports.";
         const string expectedLocation = "000000 — Haskell";
 
         var importPage = new ImportPage(Fixture.Page);
