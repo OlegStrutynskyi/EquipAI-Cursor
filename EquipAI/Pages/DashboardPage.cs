@@ -30,11 +30,18 @@ public class DashboardPage : BasePage
     private ILocator TotalProjectsReportingValue => Page.Locator("//dd[@class='stat__value stat__value--primary']");
     private ILocator TotalProjectsNonReportingLabel => Page.Locator("//span[normalize-space()='Non Reporting']");
     private ILocator TotalProjectsNonReportingValue => Page.Locator("//dd[@class='stat__value stat__value--danger']");
-    private ILocator TotalCarbonEmissionsByScopeCard => Page.Locator("//article[contains(@class,'dashboard__chart-card')]");
+    private ILocator TotalCarbonEmissionsByScopeCard => Page.Locator("//article[contains(@class,'dashboard-chart-card')]");
     private ILocator TotalEmissionsByScopeLabel => Page.Locator("#dashboard-chart-title");
-    private ILocator TotalEmissionsByScopeMessage => Page.Locator("//article[contains(@class,'dashboard__chart-card')]//p[@class='section-header__lead']");
+    private ILocator TotalEmissionsByScopeMessage => Page.Locator("//article[contains(@class,'dashboard-chart-card')]//p[@class='section-header__lead']");
     private ILocator YearLabel => Page.Locator("//label[normalize-space()='Year']");
     private ILocator YearDropdown => Page.Locator("//app-searchable-select[@controlid='dashboard-year']");
+    private ILocator ContextDropdown => Page.Locator("//app-searchable-select[@controlid='dashboard-context']");
+    private ILocator ExportBtn => Page.Locator("//button[normalize-space()='Export']");
+    private ILocator ExportDialog => Page.Locator(
+        "//h2[normalize-space()='Export']/ancestor::div[@role='alertdialog' or @role='dialog' or contains(@class,'modal')][1]");
+    private ILocator ExportDialogTitle => ExportDialog.Locator("h2").First;
+    private ILocator ExportDialogCloseBtn => ExportDialog.Locator(
+        "xpath=.//button[@aria-label='Close' or normalize-space()='Close' or normalize-space()='Cancel']");
     private ILocator SearchableSelectList => Page.Locator("//div[@role='listbox' and contains(@class,'select__list')]");
     private ILocator Scope1Btn => Page.Locator("//button[normalize-space()='Scope 1']");
     private ILocator Scope2Btn => Page.Locator("//button[normalize-space()='Scope 2']");
@@ -122,6 +129,13 @@ public class DashboardPage : BasePage
         var selectedValue = YearDropdown.Locator(".select__value");
         await selectedValue.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
         return (await selectedValue.First.InnerTextAsync()).Replace('\u00A0', ' ').Trim();
+    }
+
+    public async Task<string> GetSelectedContextAsync()
+    {
+        var selectedValue = ContextDropdown.Locator(".select__value");
+        await selectedValue.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return NormalizeOptionText(await selectedValue.First.InnerTextAsync());
     }
 
     public async Task<string> GetScope1TitleAsync()
@@ -433,10 +447,61 @@ public class DashboardPage : BasePage
 
     public Task<bool> IsYearLabelVisibleAsync() => YearLabel.IsVisibleAsync();
     public Task<bool> IsYearDropdownVisibleAsync() => YearDropdown.IsVisibleAsync();
+    public Task<bool> IsContextDropdownVisibleAsync() => ContextDropdown.IsVisibleAsync();
+    public Task<bool> IsExportBtnVisibleAsync() => ExportBtn.IsVisibleAsync();
+
+    public async Task ClickExportBtnAsync()
+    {
+        await ExportBtn.ClickAsync();
+        await ExportDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+    }
+
+    public async Task<string> GetExportDialogTitleAsync()
+    {
+        await ExportDialogTitle.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return (await ExportDialogTitle.InnerTextAsync()).Replace('\u00A0', ' ').Trim();
+    }
+
+    public async Task CloseExportDialogAsync()
+    {
+        if (await ExportDialogCloseBtn.CountAsync() > 0)
+            await ExportDialogCloseBtn.First.ClickAsync();
+        else
+            await Page.Keyboard.PressAsync("Escape");
+
+        await ExportDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
 
     public async Task<IReadOnlyList<string>> GetYearDropdownOptionsAsync()
     {
         await OpenSearchableSelectAsync(YearDropdown);
+        var options = await SearchableSelectList.Locator("[role='option']").AllInnerTextsAsync();
+        var result = options
+            .Select(option => option.Replace('\u00A0', ' ').Trim())
+            .Where(option => !string.IsNullOrEmpty(option)
+                             && !option.StartsWith("Select", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        await Page.Keyboard.PressAsync("Escape");
+        try
+        {
+            await SearchableSelectList.WaitForAsync(new LocatorWaitForOptions
+            {
+                State = WaitForSelectorState.Hidden,
+                Timeout = 2_000,
+            });
+        }
+        catch (TimeoutException)
+        {
+            // Dropdown may already be closed.
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<string>> GetContextDropdownOptionsAsync()
+    {
+        await OpenSearchableSelectAsync(ContextDropdown);
         var options = await SearchableSelectList.Locator("[role='option']").AllInnerTextsAsync();
         var result = options
             .Select(option => option.Replace('\u00A0', ' ').Trim())
@@ -541,6 +606,52 @@ public class DashboardPage : BasePage
 
         throw new InvalidOperationException($"Year option '{year}' was not found.");
     }
+
+    public async Task SelectContextAsync(string optionText, bool reselect = false)
+    {
+        var selectedValue = ContextDropdown.Locator(".select__value");
+        if (!reselect && await selectedValue.CountAsync() > 0)
+        {
+            var currentSelected = NormalizeOptionText(await selectedValue.First.InnerTextAsync());
+            if (currentSelected.Equals(optionText, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+
+        await OpenSearchableSelectAsync(ContextDropdown);
+        var options = SearchableSelectList.Locator("[role='option']");
+        var count = await options.CountAsync();
+        for (var i = 0; i < count; i++)
+        {
+            var option = options.Nth(i);
+            var text = NormalizeOptionText(await option.TextContentAsync());
+            if (!text.Equals(optionText, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            await option.ClickAsync();
+            try
+            {
+                await SearchableSelectList.WaitForAsync(new LocatorWaitForOptions
+                {
+                    State = WaitForSelectorState.Hidden,
+                    Timeout = 5_000,
+                });
+            }
+            catch (TimeoutException)
+            {
+                // List may close without animation.
+            }
+
+            await selectedValue
+                .Filter(new LocatorFilterOptions { HasTextString = optionText })
+                .WaitForAsync(new LocatorWaitForOptions { Timeout = 5_000 });
+            return;
+        }
+
+        throw new InvalidOperationException($"Context option '{optionText}' was not found.");
+    }
+
+    private static string NormalizeOptionText(string? text) =>
+        Regex.Replace((text ?? string.Empty).Replace('\u00A0', ' '), @"\s+", " ").Trim();
 
     public async Task ClickScope1BtnAsync() => await ClickScopeBtnAsync(Scope1Btn);
 

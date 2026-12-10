@@ -2972,7 +2972,10 @@ public static class SqlHelper
     public static Task<decimal> GetTotalCarbonEmissionsTonnesAsync() =>
         GetTotalCarbonEmissionsTonnesAsync(year: null);
 
-    public static async Task<decimal> GetTotalCarbonEmissionsTonnesAsync(int? year)
+    public static async Task<decimal> GetTotalCarbonEmissionsTonnesAsync(
+        int? year,
+        string? projectName = null,
+        bool excludeProject = false)
     {
         await using var connection = new SqlConnection(Config.SqlConnectionString);
         await connection.OpenAsync();
@@ -3001,6 +3004,11 @@ public static class SqlHelper
                     AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
                     AND ef.IsDeleted = 0
                 WHERE p.IsDeleted = 0
+                  AND (
+                        @ProjectName IS NULL
+                        OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
+                        OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
+                      )
                 GROUP BY a.CategoryId
             )
             SELECT
@@ -3011,12 +3019,18 @@ public static class SqlHelper
             """,
             connection);
         command.Parameters.AddWithValue("@Year", (object?)year ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ProjectName", (object?)projectName ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
 
         var result = await command.ExecuteScalarAsync();
         return result is null or DBNull ? 0m : Convert.ToDecimal(result);
     }
 
-    public static async Task<decimal> GetCarbonEmissionsTonnesByScopeAsync(int? year, int ghgScope)
+    public static async Task<decimal> GetCarbonEmissionsTonnesByScopeAsync(
+        int? year,
+        int ghgScope,
+        string? projectName = null,
+        bool excludeProject = false)
     {
         await using var connection = new SqlConnection(Config.SqlConnectionString);
         await connection.OpenAsync();
@@ -3047,6 +3061,11 @@ public static class SqlHelper
                     AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
                     AND ef.IsDeleted = 0
                 WHERE p.IsDeleted = 0
+                  AND (
+                        @ProjectName IS NULL
+                        OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
+                        OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
+                      )
                 GROUP BY a.CategoryId
             )
             SELECT COALESCE(SUM(COALESCE(totals.Co2eTonnes, 0)), 0) AS Co2eTonnes
@@ -3057,6 +3076,8 @@ public static class SqlHelper
             connection);
         command.Parameters.AddWithValue("@Year", (object?)year ?? DBNull.Value);
         command.Parameters.AddWithValue("@GhgScope", ghgScope);
+        command.Parameters.AddWithValue("@ProjectName", (object?)projectName ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
 
         var result = await command.ExecuteScalarAsync();
         return result is null or DBNull ? 0m : Convert.ToDecimal(result);
@@ -3476,7 +3497,11 @@ public static class SqlHelper
         return years;
     }
 
-    public static async Task<IReadOnlyList<ChartMonthEmissionsRow>> GetChartScopeMonthlyEmissionsAsync(int year, int ghgScope)
+    public static async Task<IReadOnlyList<ChartMonthEmissionsRow>> GetChartScopeMonthlyEmissionsAsync(
+        int year,
+        int ghgScope,
+        string? projectName = null,
+        bool excludeProject = false)
     {
         var rows = new List<ChartMonthEmissionsRow>();
 
@@ -3510,6 +3535,11 @@ public static class SqlHelper
                 AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
                 AND ef.IsDeleted = 0
             WHERE p.IsDeleted = 0 AND ec.GhgScope = @GhgScope
+              AND (
+                    @ProjectName IS NULL
+                    OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
+                    OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
+                  )
             GROUP BY ec.GhgScope, MONTH(a.ActivityDate)
             HAVING COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) > 0
             ORDER BY Month;
@@ -3517,6 +3547,8 @@ public static class SqlHelper
             connection);
         command.Parameters.AddWithValue("@Year", year);
         command.Parameters.AddWithValue("@GhgScope", ghgScope);
+        command.Parameters.AddWithValue("@ProjectName", (object?)projectName ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
         await using var reader = await command.ExecuteReaderAsync();
 
         while (await reader.ReadAsync())
@@ -3529,7 +3561,10 @@ public static class SqlHelper
         return rows;
     }
 
-    public static async Task<IReadOnlyList<ChartYearEmissionsRow>> GetChartScopeYearlyEmissionsAsync(int ghgScope)
+    public static async Task<IReadOnlyList<ChartYearEmissionsRow>> GetChartScopeYearlyEmissionsAsync(
+        int ghgScope,
+        string? projectName = null,
+        bool excludeProject = false)
     {
         var rows = new List<ChartYearEmissionsRow>();
 
@@ -3557,12 +3592,19 @@ public static class SqlHelper
                 AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
                 AND ef.IsDeleted = 0
             WHERE p.IsDeleted = 0 AND ec.GhgScope = @GhgScope
+              AND (
+                    @ProjectName IS NULL
+                    OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
+                    OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
+                  )
             GROUP BY YEAR(a.ActivityDate)
             HAVING COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) > 0
             ORDER BY ActivityYear;
             """,
             connection);
         command.Parameters.AddWithValue("@GhgScope", ghgScope);
+        command.Parameters.AddWithValue("@ProjectName", (object?)projectName ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
         await using var reader = await command.ExecuteReaderAsync();
 
         while (await reader.ReadAsync())
@@ -4024,7 +4066,11 @@ public static class SqlHelper
         return rows;
     }
 
-    public static async Task<IReadOnlyList<CategoryEmissionsRow>> GetEmissionsByCategoryAsync(int? year, int ghgScope)
+    public static async Task<IReadOnlyList<CategoryEmissionsRow>> GetEmissionsByCategoryAsync(
+        int? year,
+        int ghgScope,
+        string? projectName = null,
+        bool excludeProject = false)
     {
         var rows = new List<CategoryEmissionsRow>();
 
@@ -4057,6 +4103,11 @@ public static class SqlHelper
                     AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
                     AND ef.IsDeleted = 0
                 WHERE p.IsDeleted = 0
+                  AND (
+                        @ProjectName IS NULL
+                        OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
+                        OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
+                      )
                 GROUP BY a.CategoryId
             )
             SELECT
@@ -4070,6 +4121,8 @@ public static class SqlHelper
             connection);
         command.Parameters.AddWithValue("@Year", (object?)year ?? DBNull.Value);
         command.Parameters.AddWithValue("@GhgScope", ghgScope);
+        command.Parameters.AddWithValue("@ProjectName", (object?)projectName ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
         await using var reader = await command.ExecuteReaderAsync();
 
         while (await reader.ReadAsync())
@@ -4142,7 +4195,9 @@ public static class SqlHelper
 
     public static async Task<IReadOnlyList<EmissionTypeEmissionsRow>> GetEmissionTypeEmissionsByCategoryCodeAsync(
         int? year,
-        string categoryCode)
+        string categoryCode,
+        string? projectName = null,
+        bool excludeProject = false)
     {
         var rows = new List<EmissionTypeEmissionsRow>();
 
@@ -4179,6 +4234,11 @@ public static class SqlHelper
                     AND ef.UnitOfMeasureId = t.DefaultUnitOfMeasureId
                     AND ef.IsDeleted = 0
                 WHERE p.IsDeleted = 0
+                  AND (
+                        @ProjectName IS NULL
+                        OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
+                        OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
+                      )
                 GROUP BY a.TypeId
             )
             SELECT
@@ -4196,6 +4256,8 @@ public static class SqlHelper
             connection);
         command.Parameters.AddWithValue("@Year", (object?)year ?? DBNull.Value);
         command.Parameters.AddWithValue("@Code", categoryCode);
+        command.Parameters.AddWithValue("@ProjectName", (object?)projectName ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
         await using var reader = await command.ExecuteReaderAsync();
 
         while (await reader.ReadAsync())

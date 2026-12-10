@@ -19,6 +19,8 @@ public class DashboardTests : BaseTest
         (await dashboardPage.GetPageTitleAsync()).Should().Be(expectedTitle);
         (await dashboardPage.GetSubtitleAsync()).Should().Be(expectedSubtitle);
         (await dashboardPage.IsYearDropdownVisibleAsync()).Should().BeTrue();
+        (await dashboardPage.IsContextDropdownVisibleAsync()).Should().BeTrue();
+        (await dashboardPage.IsExportBtnVisibleAsync()).Should().BeTrue();
         (await dashboardPage.IsTotalCarbonEmissionCardVisibleAsync()).Should().BeTrue();
         (await dashboardPage.IsTotalCarbonEmissionsByScopeCardVisibleAsync()).Should().BeTrue();
         (await dashboardPage.IsCarbonEmissionsByCategoryCardVisibleAsync()).Should().BeTrue();
@@ -28,7 +30,26 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T02_Dashboard_YearDropdown()
+    public async Task T02_Dashboard_ContextDropdown()
+    {
+        var expectedOptions = new[]
+        {
+            "Total (All Projects)",
+            "Corporate Emissions (Haskell Project Only)",
+            "Project Emissions (All Projects but Haskell)",
+        };
+
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+
+        (await dashboardPage.GetSelectedContextAsync()).Should().Be(expectedOptions[0]);
+
+        var actualOptions = await dashboardPage.GetContextDropdownOptionsAsync();
+        actualOptions.Should().Equal(expectedOptions);
+    }
+
+    [Test]
+    public async Task T03_Dashboard_YearDropdown()
     {
         var emissionYears = await SqlHelper.GetActivityYearsAsync();
         var expectedYears = new[] { "All" }.Concat(emissionYears).ToList();
@@ -36,12 +57,27 @@ public class DashboardTests : BaseTest
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
 
+        (await dashboardPage.GetSelectedChartYearAsync()).Should().Be("All");
+
         var actualYears = await dashboardPage.GetYearDropdownOptionsAsync();
         actualYears.Should().Equal(expectedYears);
     }
 
     [Test]
-    public async Task T03_Dashboard_TotalEmissions_View()
+    public async Task T04_Dashboard_ClickExportBtn()
+    {
+        const string expectedTitle = "Export";
+
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await dashboardPage.ClickExportBtnAsync();
+
+        (await dashboardPage.GetExportDialogTitleAsync()).Should().Be(expectedTitle);
+        await dashboardPage.CloseExportDialogAsync();
+    }
+
+    [Test]
+    public async Task T05_Dashboard_TotalEmissions_View()
     {
         const string expectedLabel = "Total Carbon Emissions";
         const string expectedUnit = "tCO2e";
@@ -61,188 +97,61 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T04_Dashboard_TotalEmissions_TotalValue()
+    public async Task T06_Dashboard_TotalEmissions_TotalValue()
     {
-        var expectedValue = Math.Round(
-            await SqlHelper.GetTotalCarbonEmissionsTonnesAsync(),
-            1,
-            MidpointRounding.AwayFromZero);
-
-        var dashboardPage = new DashboardPage(Fixture.Page);
-        await dashboardPage.OpenAsync();
-
-        var uiValueText = await dashboardPage.GetTotalEmissionsValueAsync();
-        var actualValue = ParseMetricValueToOneDecimal(uiValueText);
-
-        actualValue.Should().Be(expectedValue);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        var expectedYearValue = Math.Round(
-            await SqlHelper.GetTotalCarbonEmissionsTonnesAsync(int.Parse(selectedYear, CultureInfo.InvariantCulture)),
-            1,
-            MidpointRounding.AwayFromZero);
-
-        await dashboardPage.SelectYearAsync(selectedYear);
-
-        decimal actualYearValue = 0;
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (DateTime.UtcNow < deadline)
-        {
-            actualYearValue = ParseMetricValueToOneDecimal(await dashboardPage.GetTotalEmissionsValueAsync());
-            if (actualYearValue == expectedYearValue)
-                break;
-
-            await Task.Delay(200);
-        }
-
-        actualYearValue.Should().Be(expectedYearValue);
-    }
-
-    [Test]
-    public async Task T05_Dashboard_TotalEmissions_Scope1Value()
-    {
-        var expectedValue = FormatScopeEmissionsValue(
-            await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(year: null, ghgScope: 1));
+        var contexts = DashboardEmissionContexts();
 
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
         await dashboardPage.SelectYearAsync("All");
+        await AssertTotalEmissionsForContextsAsync(dashboardPage, year: null, contexts);
 
-        var actualValue = await WaitForScopeEmissionsValueAsync(
-            dashboardPage.GetTotalEmissionsScope1ValueAsync,
-            expectedValue);
-        actualValue.Should().Be(expectedValue);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
             return;
 
-        var selectedYear = yearOptions[allIndex + 1];
-        var expectedYearValue = FormatScopeEmissionsValue(
-            await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(
-                int.Parse(selectedYear, CultureInfo.InvariantCulture),
-                ghgScope: 1));
-
         await dashboardPage.SelectYearAsync(selectedYear);
-
-        var actualYearValue = await WaitForScopeEmissionsValueAsync(
-            dashboardPage.GetTotalEmissionsScope1ValueAsync,
-            expectedYearValue);
-        actualYearValue.Should().Be(expectedYearValue);
+        await AssertTotalEmissionsForContextsAsync(
+            dashboardPage,
+            int.Parse(selectedYear, CultureInfo.InvariantCulture),
+            contexts);
     }
 
     [Test]
-    public async Task T06_Dashboard_TotalEmissions_Scope2Value()
+    public async Task T07_Dashboard_TotalEmissions_Scope1Value()
     {
-        var expectedValue = FormatScopeEmissionsValue(
-            await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(year: null, ghgScope: 2));
-
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-
-        var actualValue = await WaitForScopeEmissionsValueAsync(
-            dashboardPage.GetTotalEmissionsScope2ValueAsync,
-            expectedValue);
-        actualValue.Should().Be(expectedValue);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        var expectedYearValue = FormatScopeEmissionsValue(
-            await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(
-                int.Parse(selectedYear, CultureInfo.InvariantCulture),
-                ghgScope: 2));
-
-        await dashboardPage.SelectYearAsync(selectedYear);
-
-        var actualYearValue = await WaitForScopeEmissionsValueAsync(
-            dashboardPage.GetTotalEmissionsScope2ValueAsync,
-            expectedYearValue);
-        actualYearValue.Should().Be(expectedYearValue);
+        await AssertScopeEmissionsAcrossContextsAsync(
+            dashboardPage,
+            ghgScope: 1,
+            dashboardPage.GetTotalEmissionsScope1ValueAsync);
     }
 
     [Test]
-    public async Task T07_Dashboard_TotalEmissions_Scope3Value()
+    public async Task T08_Dashboard_TotalEmissions_Scope2Value()
     {
-        var expectedValue = FormatScopeEmissionsValue(
-            await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(year: null, ghgScope: 3));
-
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-
-        var actualValue = await WaitForScopeEmissionsValueAsync(
-            dashboardPage.GetTotalEmissionsScope3ValueAsync,
-            expectedValue);
-        actualValue.Should().Be(expectedValue);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        var expectedYearValue = FormatScopeEmissionsValue(
-            await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(
-                int.Parse(selectedYear, CultureInfo.InvariantCulture),
-                ghgScope: 3));
-
-        await dashboardPage.SelectYearAsync(selectedYear);
-
-        var actualYearValue = await WaitForScopeEmissionsValueAsync(
-            dashboardPage.GetTotalEmissionsScope3ValueAsync,
-            expectedYearValue);
-        actualYearValue.Should().Be(expectedYearValue);
+        await AssertScopeEmissionsAcrossContextsAsync(
+            dashboardPage,
+            ghgScope: 2,
+            dashboardPage.GetTotalEmissionsScope2ValueAsync);
     }
 
     [Test]
-    public async Task T08_Dashboard_TotalEmissionsByScope_View()
+    public async Task T09_Dashboard_TotalEmissions_Scope3Value()
+    {
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await AssertScopeEmissionsAcrossContextsAsync(
+            dashboardPage,
+            ghgScope: 3,
+            dashboardPage.GetTotalEmissionsScope3ValueAsync);
+    }
+
+    [Test]
+    public async Task T10_Dashboard_TotalEmissionsByScope_View()
     {
         const string expectedLabel = "Total Carbon Emissions by Scope";
 
@@ -252,366 +161,151 @@ public class DashboardTests : BaseTest
         (await dashboardPage.GetTotalEmissionsByScopeLabelAsync()).Should().Be(expectedLabel);
 
         await dashboardPage.SelectYearAsync("All");
-        await AssertChartSubtitleAsync(dashboardPage, "All");
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
+        foreach (var context in DashboardEmissionContexts())
         {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertChartSubtitleAsync(dashboardPage, "All");
         }
 
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
             return;
 
-        var selectedYear = yearOptions[allIndex + 1];
         await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertChartSubtitleAsync(dashboardPage, selectedYear);
-        await AssertChartScopeMatchesDbAsync(
-            dashboardPage,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
-            scope: 1,
-            dashboardPage.ClickScope1BtnAsync,
-            selectedYear);
-    }
-
-    [Test]
-    public async Task T09_Dashboard_TotalEmissionsByScope_ChartScope1()
-    {
-        var dashboardPage = new DashboardPage(Fixture.Page);
-        await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await dashboardPage.ClickScope1BtnAsync();
-        await AssertChartAllYearsMatchDbAsync(dashboardPage, scope: 1);
-
-        var previousYear = DateTime.UtcNow.Year - 1;
-        var previousYearText = previousYear.ToString(CultureInfo.InvariantCulture);
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        if (!yearOptions.Any(option => option.Equals(previousYearText, StringComparison.Ordinal)))
-            return;
-
-        await AssertChartScopeMatchesDbAsync(
-            dashboardPage,
-            previousYear,
-            scope: 1,
-            dashboardPage.ClickScope1BtnAsync,
-            previousYearText);
-    }
-
-    [Test]
-    public async Task T10_Dashboard_TotalEmissionsByScope_ChartScope2()
-    {
-        var dashboardPage = new DashboardPage(Fixture.Page);
-        await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await dashboardPage.ClickScope2BtnAsync();
-        await AssertChartAllYearsMatchDbAsync(dashboardPage, scope: 2);
-
-        var previousYear = DateTime.UtcNow.Year - 1;
-        var previousYearText = previousYear.ToString(CultureInfo.InvariantCulture);
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        if (!yearOptions.Any(option => option.Equals(previousYearText, StringComparison.Ordinal)))
-            return;
-
-        await AssertChartScopeMatchesDbAsync(
-            dashboardPage,
-            previousYear,
-            scope: 2,
-            dashboardPage.ClickScope2BtnAsync,
-            previousYearText);
-    }
-
-    [Test]
-    public async Task T11_Dashboard_TotalEmissionsByScope_ChartScope3()
-    {
-        var dashboardPage = new DashboardPage(Fixture.Page);
-        await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await dashboardPage.ClickScope3BtnAsync();
-        await AssertChartAllYearsMatchDbAsync(dashboardPage, scope: 3);
-
-        var previousYear = DateTime.UtcNow.Year - 1;
-        var previousYearText = previousYear.ToString(CultureInfo.InvariantCulture);
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        if (!yearOptions.Any(option => option.Equals(previousYearText, StringComparison.Ordinal)))
-            return;
-
-        await AssertChartScopeMatchesDbAsync(
-            dashboardPage,
-            previousYear,
-            scope: 3,
-            dashboardPage.ClickScope3BtnAsync,
-            previousYearText);
-    }
-
-    [Test]
-    public async Task T12_Dashboard_EmissionsByCategory_View()
-    {
-        const string expectedLabel = "Carbon Emissions by Category";
-        const string expectedMessage = "Representation of all the Scopes present on EquipAI";
-
-        var dashboardPage = new DashboardPage(Fixture.Page);
-        await dashboardPage.OpenAsync();
-
-        (await dashboardPage.GetEmissionsByCategoryLabelAsync()).Should().Be(expectedLabel);
-        (await dashboardPage.GetEmissionsByCategoryMessageAsync()).Should().Be(expectedMessage);
-        (await dashboardPage.IsScope1CardVisibleAsync()).Should().BeTrue();
-        (await dashboardPage.IsScope2CardVisibleAsync()).Should().BeTrue();
-        (await dashboardPage.IsScope3CardVisibleAsync()).Should().BeTrue();
-    }
-
-    [Test]
-    public async Task T13_Dashboard_EmissionsByCategory_Scope1Card()
-    {
-        const string expectedTitle = "Scope 1";
-
-        var dashboardPage = new DashboardPage(Fixture.Page);
-        await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await AssertScopeCategoryCardAsync(
-            dashboardPage,
-            expectedTitle,
-            ghgScope: 1,
-            year: null,
-            dashboardPage.GetScope1TitleAsync,
-            dashboardPage.GetScope1CategoryNamesAsync,
-            dashboardPage.GetScope1CategoryValuesAsync);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
+        foreach (var context in DashboardEmissionContexts())
         {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertChartSubtitleAsync(dashboardPage, selectedYear);
+            await AssertChartScopeMatchesDbAsync(
+                dashboardPage,
+                int.Parse(selectedYear, CultureInfo.InvariantCulture),
+                scope: 1,
+                dashboardPage.ClickScope1BtnAsync,
+                selectedYear,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
         }
+    }
 
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
+    [Test]
+    public async Task T11_Dashboard_TotalEmissionsByScope_ChartScope1()
+    {
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await AssertChartAcrossContextsAsync(dashboardPage, scope: 1, dashboardPage.ClickScope1BtnAsync);
+    }
 
-        var selectedYear = yearOptions[allIndex + 1];
-        await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertScopeCategoryCardAsync(
+    [Test]
+    public async Task T12_Dashboard_TotalEmissionsByScope_ChartScope2()
+    {
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await AssertChartAcrossContextsAsync(dashboardPage, scope: 2, dashboardPage.ClickScope2BtnAsync);
+    }
+
+    [Test]
+    public async Task T13_Dashboard_TotalEmissionsByScope_ChartScope3()
+    {
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await AssertChartAcrossContextsAsync(dashboardPage, scope: 3, dashboardPage.ClickScope3BtnAsync);
+    }
+
+    [Test]
+    public async Task T14_Dashboard_EmissionsByCategory_View()
+    {
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await AssertAcrossContextsAsync(dashboardPage, () => AssertEmissionsByCategoryViewAsync(dashboardPage));
+    }
+
+    [Test]
+    public async Task T15_Dashboard_EmissionsByCategory_Scope1Card()
+    {
+        var dashboardPage = new DashboardPage(Fixture.Page);
+        await dashboardPage.OpenAsync();
+        await AssertCategoryCardAcrossContextsAsync(
             dashboardPage,
-            expectedTitle,
+            "Scope 1",
             ghgScope: 1,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
             dashboardPage.GetScope1TitleAsync,
             dashboardPage.GetScope1CategoryNamesAsync,
             dashboardPage.GetScope1CategoryValuesAsync);
     }
 
     [Test]
-    public async Task T14_Dashboard_EmissionsByCategory_Scope2Card()
+    public async Task T16_Dashboard_EmissionsByCategory_Scope2Card()
     {
-        const string expectedTitle = "Scope 2";
-
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await AssertScopeCategoryCardAsync(
+        await AssertCategoryCardAcrossContextsAsync(
             dashboardPage,
-            expectedTitle,
+            "Scope 2",
             ghgScope: 2,
-            year: null,
-            dashboardPage.GetScope2TitleAsync,
-            dashboardPage.GetScope2CategoryNamesAsync,
-            dashboardPage.GetScope2CategoryValuesAsync);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertScopeCategoryCardAsync(
-            dashboardPage,
-            expectedTitle,
-            ghgScope: 2,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
             dashboardPage.GetScope2TitleAsync,
             dashboardPage.GetScope2CategoryNamesAsync,
             dashboardPage.GetScope2CategoryValuesAsync);
     }
 
     [Test]
-    public async Task T15_Dashboard_EmissionsByCategory_Scope3Card()
+    public async Task T17_Dashboard_EmissionsByCategory_Scope3Card()
     {
-        const string expectedTitle = "Scope 3";
-
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await AssertScopeCategoryCardAsync(
+        await AssertCategoryCardAcrossContextsAsync(
             dashboardPage,
-            expectedTitle,
+            "Scope 3",
             ghgScope: 3,
-            year: null,
-            dashboardPage.GetScope3TitleAsync,
-            dashboardPage.GetScope3CategoryNamesAsync,
-            dashboardPage.GetScope3CategoryValuesAsync);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertScopeCategoryCardAsync(
-            dashboardPage,
-            expectedTitle,
-            ghgScope: 3,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
             dashboardPage.GetScope3TitleAsync,
             dashboardPage.GetScope3CategoryNamesAsync,
             dashboardPage.GetScope3CategoryValuesAsync);
     }
 
     [Test]
-    public async Task T16_Dashboard_EmissionsByCategory_Scope1EmissionTypes()
+    public async Task T18_Dashboard_EmissionsByCategory_Scope1EmissionTypes()
     {
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await AssertScopeEmissionTypesAsync(
+        await AssertEmissionTypesAcrossContextsAsync(
+            dashboardPage,
             ghgScope: 1,
             emptyCategoriesMessage: "No Emission Categories for Scope 1",
             dashboardPage.GetScope1DisclosureCategoryNamesAsync,
             dashboardPage.GetScope1CategoryEmissionTypeNamesAsync,
-            year: null,
-            dashboardPage.GetScope1CategoryEmissionTypeValuesAsync);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertScopeEmissionTypesAsync(
-            ghgScope: 1,
-            emptyCategoriesMessage: "No Emission Categories for Scope 1",
-            dashboardPage.GetScope1DisclosureCategoryNamesAsync,
-            dashboardPage.GetScope1CategoryEmissionTypeNamesAsync,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
             dashboardPage.GetScope1CategoryEmissionTypeValuesAsync);
     }
 
     [Test]
-    public async Task T17_Dashboard_EmissionsByCategory_Scope2EmissionTypes()
+    public async Task T19_Dashboard_EmissionsByCategory_Scope2EmissionTypes()
     {
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await AssertScopeEmissionTypesAsync(
+        await AssertEmissionTypesAcrossContextsAsync(
+            dashboardPage,
             ghgScope: 2,
             emptyCategoriesMessage: "No Emission Categories for Scope 2",
             dashboardPage.GetScope2DisclosureCategoryNamesAsync,
             dashboardPage.GetScope2CategoryEmissionTypeNamesAsync,
-            year: null,
-            dashboardPage.GetScope2CategoryEmissionTypeValuesAsync);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertScopeEmissionTypesAsync(
-            ghgScope: 2,
-            emptyCategoriesMessage: "No Emission Categories for Scope 2",
-            dashboardPage.GetScope2DisclosureCategoryNamesAsync,
-            dashboardPage.GetScope2CategoryEmissionTypeNamesAsync,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
             dashboardPage.GetScope2CategoryEmissionTypeValuesAsync);
     }
 
     [Test]
-    public async Task T18_Dashboard_EmissionsByCategory_Scope3EmissionTypes()
+    public async Task T20_Dashboard_EmissionsByCategory_Scope3EmissionTypes()
     {
         var dashboardPage = new DashboardPage(Fixture.Page);
         await dashboardPage.OpenAsync();
-        await dashboardPage.SelectYearAsync("All");
-        await AssertScopeEmissionTypesAsync(
+        await AssertEmissionTypesAcrossContextsAsync(
+            dashboardPage,
             ghgScope: 3,
             emptyCategoriesMessage: "No Emission Categories for Scope 3",
             dashboardPage.GetScope3DisclosureCategoryNamesAsync,
             dashboardPage.GetScope3CategoryEmissionTypeNamesAsync,
-            year: null,
-            dashboardPage.GetScope3CategoryEmissionTypeValuesAsync);
-
-        var yearOptions = await dashboardPage.GetYearDropdownOptionsAsync();
-        var allIndex = -1;
-        for (var i = 0; i < yearOptions.Count; i++)
-        {
-            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            allIndex = i;
-            break;
-        }
-
-        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
-            return;
-
-        var selectedYear = yearOptions[allIndex + 1];
-        await dashboardPage.SelectYearAsync(selectedYear);
-        await AssertScopeEmissionTypesAsync(
-            ghgScope: 3,
-            emptyCategoriesMessage: "No Emission Categories for Scope 3",
-            dashboardPage.GetScope3DisclosureCategoryNamesAsync,
-            dashboardPage.GetScope3CategoryEmissionTypeNamesAsync,
-            int.Parse(selectedYear, CultureInfo.InvariantCulture),
             dashboardPage.GetScope3CategoryEmissionTypeValuesAsync);
     }
 
     [Test]
-    public async Task T19_Dashboard_TotalProjects_View()
+    public async Task T21_Dashboard_TotalProjects_View()
     {
         const string expectedTitle = "Total Active Projects";
 
@@ -627,7 +321,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T20_Dashboard_TotalProjects_TotalValue()
+    public async Task T22_Dashboard_TotalProjects_TotalValue()
     {
         var expectedValue = (await SqlHelper.GetTotalActiveProjectsCountAsync())
             .ToString(CultureInfo.InvariantCulture);
@@ -640,7 +334,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T21_Dashboard_TotalProjects_ReportingValue()
+    public async Task T23_Dashboard_TotalProjects_ReportingValue()
     {
         var expectedValue = (await SqlHelper.GetReportingActiveProjectsCountAsync())
             .ToString(CultureInfo.InvariantCulture);
@@ -653,7 +347,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T22_Dashboard_TotalProjects_NonReportingValue()
+    public async Task T24_Dashboard_TotalProjects_NonReportingValue()
     {
         var totalProjects = await SqlHelper.GetTotalActiveProjectsCountAsync();
         var reportingProjects = await SqlHelper.GetReportingActiveProjectsCountAsync();
@@ -667,7 +361,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T23_Dashboard_ActiveProjects_View()
+    public async Task T25_Dashboard_ActiveProjects_View()
     {
         const string expectedLabel = "Active Projects";
         const string expectedMessage = "Highest all-time carbon impact by tCO2e";
@@ -682,7 +376,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T24_Dashboard_ActiveProjects_NoActiveProjects()
+    public async Task T26_Dashboard_ActiveProjects_NoActiveProjects()
     {
         var inactiveProjectIds = await SqlHelper.GetInactiveProjectIdsAsync();
 
@@ -704,7 +398,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T25_Dashboard_ActiveProjects_List()
+    public async Task T27_Dashboard_ActiveProjects_List()
     {
         var totalActiveProjects = await SqlHelper.GetTotalActiveProjectsCountAsync();
         if (totalActiveProjects == 0)
@@ -729,7 +423,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T26_Dashboard_ActiveProjects_ClickProjectName()
+    public async Task T28_Dashboard_ActiveProjects_ClickProjectName()
     {
         var totalActiveProjects = await SqlHelper.GetTotalActiveProjectsCountAsync();
         if (totalActiveProjects == 0)
@@ -747,7 +441,7 @@ public class DashboardTests : BaseTest
     }
 
     [Test]
-    public async Task T27_Dashboard_ActiveProjects_ClickViewAllProjectsLink()
+    public async Task T29_Dashboard_ActiveProjects_ClickViewAllProjectsLink()
     {
         const string expectedTitle = "Projects";
 
@@ -764,7 +458,10 @@ public class DashboardTests : BaseTest
         Func<Task<IReadOnlyList<string>>> getCategoryNamesAsync,
         Func<string, Task<IReadOnlyList<string>>> getEmissionTypeNamesAsync,
         int? year = null,
-        Func<string, Task<IReadOnlyList<string>>>? getEmissionTypeValuesAsync = null)
+        Func<string, Task<IReadOnlyList<string>>>? getEmissionTypeValuesAsync = null,
+        string? projectName = null,
+        bool excludeProject = false,
+        string? context = null)
     {
         var categories = await SqlHelper.GetEmissionCategoriesByScopeAsync(ghgScope);
         if (categories.Count == 0)
@@ -798,13 +495,30 @@ public class DashboardTests : BaseTest
             if (getEmissionTypeValuesAsync is null)
                 continue;
 
-            var expectedValueRows = await SqlHelper.GetEmissionTypeEmissionsByCategoryCodeAsync(year, category.Code);
+            var expectedValueRows = await SqlHelper.GetEmissionTypeEmissionsByCategoryCodeAsync(
+                year,
+                category.Code,
+                projectName,
+                excludeProject);
             var expectedValues = expectedValueRows
                 .Select(row => FormatCategoryEmissionsValue(row.Co2eTonnes))
                 .ToList();
-            var actualValues = await getEmissionTypeValuesAsync(category.DisplayName);
+            IReadOnlyList<string> actualValues = [];
+            var valueDeadline = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < valueDeadline)
+            {
+                actualValues = await getEmissionTypeValuesAsync(category.DisplayName);
+                if (actualValues.SequenceEqual(expectedValues))
+                    break;
+
+                await Task.Delay(200);
+            }
+
             var yearLabel = year?.ToString(CultureInfo.InvariantCulture) ?? "All";
-            actualValues.Should().Equal(expectedValues, $"{category.DisplayName} emission type values for {yearLabel}");
+            var contextLabel = string.IsNullOrEmpty(context) ? string.Empty : $", {context}";
+            actualValues.Should().Equal(
+                expectedValues,
+                $"{category.DisplayName} emission type values for {yearLabel}{contextLabel}");
         }
     }
 
@@ -815,9 +529,12 @@ public class DashboardTests : BaseTest
         int? year,
         Func<Task<string>> getTitleAsync,
         Func<Task<IReadOnlyList<string>>> getNamesAsync,
-        Func<Task<IReadOnlyList<string>>> getValuesAsync)
+        Func<Task<IReadOnlyList<string>>> getValuesAsync,
+        string? projectName = null,
+        bool excludeProject = false,
+        string? context = null)
     {
-        var expectedRows = (await SqlHelper.GetEmissionsByCategoryAsync(year, ghgScope))
+        var expectedRows = (await SqlHelper.GetEmissionsByCategoryAsync(year, ghgScope, projectName, excludeProject))
             .OrderBy(row => row.CategoryName, StringComparer.Ordinal)
             .ToList();
         var expectedNames = expectedRows.Select(row => row.CategoryName).ToList();
@@ -838,8 +555,9 @@ public class DashboardTests : BaseTest
             await Task.Delay(200);
         }
 
-        actualNames.Should().Equal(expectedNames);
-        actualValues.Should().Equal(expectedValues);
+        var contextLabel = string.IsNullOrEmpty(context) ? string.Empty : context;
+        actualNames.Should().Equal(expectedNames, contextLabel);
+        actualValues.Should().Equal(expectedValues, contextLabel);
     }
 
     private static async Task AssertChartSubtitleAsync(DashboardPage dashboardPage, string yearOption)
@@ -862,25 +580,55 @@ public class DashboardTests : BaseTest
         actual.Should().Be(expected);
     }
 
-    private static async Task AssertChartAllYearsMatchDbAsync(DashboardPage dashboardPage, int scope)
+    private static async Task AssertChartAllYearsMatchDbAsync(
+        DashboardPage dashboardPage,
+        int scope,
+        string? projectName = null,
+        bool excludeProject = false,
+        string? context = null)
     {
-        var expectedRows = await SqlHelper.GetChartScopeYearlyEmissionsAsync(scope);
+        var expectedRows = await SqlHelper.GetChartScopeYearlyEmissionsAsync(scope, projectName, excludeProject);
         if (expectedRows.Count == 0)
-            Assert.Pass("No data for this Scope");
+            return;
 
-        if (!await dashboardPage.HasChartLineAsync())
-            Assert.Pass("No data for this Scope");
+        var contextLabel = string.IsNullOrEmpty(context) ? string.Empty : $", {context}";
+        IReadOnlyDictionary<int, decimal> chartValuesByYear = new Dictionary<int, decimal>();
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!await dashboardPage.HasChartLineAsync())
+            {
+                await Task.Delay(200);
+                continue;
+            }
 
-        var chartValuesByYear = await dashboardPage.GetChartYearlyTonnesAsync();
-        if (chartValuesByYear.Count == 0 || chartValuesByYear.Values.All(value => value == 0m))
-            Assert.Pass("No data for this Scope");
+            chartValuesByYear = await dashboardPage.GetChartYearlyTonnesAsync();
+            if (chartValuesByYear.Count == 0 || chartValuesByYear.Values.All(value => value == 0m))
+            {
+                await Task.Delay(200);
+                continue;
+            }
+
+            var matched = expectedRows.All(row =>
+                chartValuesByYear.TryGetValue(row.Year, out var actualValue)
+                && actualValue == RoundToChartDisplayPrecision(row.Co2eTonnes, actualValue));
+            if (matched)
+                break;
+
+            await Task.Delay(200);
+        }
+
+        if (!await dashboardPage.HasChartLineAsync()
+            || chartValuesByYear.Count == 0
+            || chartValuesByYear.Values.All(value => value == 0m))
+            return;
 
         foreach (var row in expectedRows)
         {
-            chartValuesByYear.Should().ContainKey(row.Year);
+            chartValuesByYear.Should().ContainKey(row.Year, $"year {row.Year}{contextLabel}");
             var actualValue = chartValuesByYear[row.Year];
             var expectedValue = RoundToChartDisplayPrecision(row.Co2eTonnes, actualValue);
-            actualValue.Should().Be(expectedValue, $"year {row.Year}");
+            actualValue.Should().Be(expectedValue, $"year {row.Year}{contextLabel}");
         }
     }
 
@@ -889,28 +637,56 @@ public class DashboardTests : BaseTest
         int year,
         int scope,
         Func<Task> clickScopeAsync,
-        string? yearOption = null)
+        string? yearOption = null,
+        string? projectName = null,
+        bool excludeProject = false,
+        string? context = null)
     {
-        var expectedRows = await SqlHelper.GetChartScopeMonthlyEmissionsAsync(year, scope);
+        var expectedRows = await SqlHelper.GetChartScopeMonthlyEmissionsAsync(year, scope, projectName, excludeProject);
         if (expectedRows.Count == 0)
-            Assert.Pass("No data for this Scope");
+            return;
 
         await dashboardPage.SelectYearAsync(yearOption ?? year.ToString(CultureInfo.InvariantCulture));
         await clickScopeAsync();
 
-        if (!await dashboardPage.HasChartLineAsync())
-            Assert.Pass("No data for this Scope");
+        var contextLabel = string.IsNullOrEmpty(context) ? string.Empty : $", {context}";
+        IReadOnlyDictionary<int, decimal> chartValuesByMonth = new Dictionary<int, decimal>();
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!await dashboardPage.HasChartLineAsync())
+            {
+                await Task.Delay(200);
+                continue;
+            }
 
-        var chartValuesByMonth = await dashboardPage.GetChartMonthlyTonnesAsync();
-        if (chartValuesByMonth.Count == 0 || chartValuesByMonth.Values.All(value => value == 0m))
-            Assert.Pass("No data for this Scope");
+            chartValuesByMonth = await dashboardPage.GetChartMonthlyTonnesAsync();
+            if (chartValuesByMonth.Count == 0 || chartValuesByMonth.Values.All(value => value == 0m))
+            {
+                await Task.Delay(200);
+                continue;
+            }
+
+            var matched = expectedRows.All(row =>
+                chartValuesByMonth.TryGetValue(row.Month, out var actualValue)
+                && actualValue == RoundToChartDisplayPrecision(row.Co2eTonnes, actualValue));
+            if (matched)
+                break;
+
+            await Task.Delay(200);
+        }
+
+        if (!await dashboardPage.HasChartLineAsync()
+            || chartValuesByMonth.Count == 0
+            || chartValuesByMonth.Values.All(value => value == 0m))
+            return;
 
         foreach (var row in expectedRows)
         {
-            chartValuesByMonth.Should().ContainKey(row.Month);
+            chartValuesByMonth.Should().ContainKey(row.Month, $"month {row.Month}{contextLabel}");
             var actualValue = chartValuesByMonth[row.Month];
             var expectedValue = RoundToChartDisplayPrecision(row.Co2eTonnes, actualValue);
-            actualValue.Should().Be(expectedValue, $"month {row.Month}");
+            actualValue.Should().Be(expectedValue, $"month {row.Month}{contextLabel}");
         }
     }
 
@@ -920,6 +696,297 @@ public class DashboardTests : BaseTest
         var separatorIndex = chartText.IndexOf('.');
         var decimals = separatorIndex < 0 ? 0 : chartText.Length - separatorIndex - 1;
         return Math.Round(databaseValue, decimals, MidpointRounding.AwayFromZero);
+    }
+
+    private static (string Option, string? ProjectName, bool ExcludeProject)[] DashboardEmissionContexts() =>
+    [
+        ("Total (All Projects)", null, false),
+        ("Corporate Emissions (Haskell Project Only)", Config.DefaultEnterpriseProjectName, false),
+        ("Project Emissions (All Projects but Haskell)", Config.DefaultEnterpriseProjectName, true),
+    ];
+
+    private static string? FirstYearAfterAll(IReadOnlyList<string> yearOptions)
+    {
+        var allIndex = -1;
+        for (var i = 0; i < yearOptions.Count; i++)
+        {
+            if (!yearOptions[i].Equals("All", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            allIndex = i;
+            break;
+        }
+
+        if (allIndex < 0 || allIndex >= yearOptions.Count - 1)
+            return null;
+
+        return yearOptions[allIndex + 1];
+    }
+
+    private static async Task AssertChartAcrossContextsAsync(
+        DashboardPage dashboardPage,
+        int scope,
+        Func<Task> clickScopeAsync)
+    {
+        await dashboardPage.SelectYearAsync("All");
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await clickScopeAsync();
+            await AssertChartAllYearsMatchDbAsync(
+                dashboardPage,
+                scope,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
+        }
+
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
+            return;
+
+        var year = int.Parse(selectedYear, CultureInfo.InvariantCulture);
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertChartScopeMatchesDbAsync(
+                dashboardPage,
+                year,
+                scope,
+                clickScopeAsync,
+                selectedYear,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
+        }
+    }
+
+    private static async Task AssertAcrossContextsAsync(DashboardPage dashboardPage, Func<Task> assertAsync)
+    {
+        await dashboardPage.SelectYearAsync("All");
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await assertAsync();
+        }
+
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
+            return;
+
+        await dashboardPage.SelectYearAsync(selectedYear);
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await assertAsync();
+        }
+    }
+
+    private static async Task AssertEmissionsByCategoryViewAsync(DashboardPage dashboardPage)
+    {
+        const string expectedLabel = "Carbon Emissions by Category";
+        const string expectedMessage = "Representation of all the Scopes present on EquipAI";
+
+        (await dashboardPage.GetEmissionsByCategoryLabelAsync()).Should().Be(expectedLabel);
+        (await dashboardPage.GetEmissionsByCategoryMessageAsync()).Should().Be(expectedMessage);
+        (await dashboardPage.IsScope1CardVisibleAsync()).Should().BeTrue();
+        (await dashboardPage.IsScope2CardVisibleAsync()).Should().BeTrue();
+        (await dashboardPage.IsScope3CardVisibleAsync()).Should().BeTrue();
+    }
+
+    private static async Task AssertCategoryCardAcrossContextsAsync(
+        DashboardPage dashboardPage,
+        string expectedTitle,
+        int ghgScope,
+        Func<Task<string>> getTitleAsync,
+        Func<Task<IReadOnlyList<string>>> getNamesAsync,
+        Func<Task<IReadOnlyList<string>>> getValuesAsync)
+    {
+        await dashboardPage.SelectYearAsync("All");
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertScopeCategoryCardAsync(
+                dashboardPage,
+                expectedTitle,
+                ghgScope,
+                year: null,
+                getTitleAsync,
+                getNamesAsync,
+                getValuesAsync,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
+        }
+
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
+            return;
+
+        var year = int.Parse(selectedYear, CultureInfo.InvariantCulture);
+        await dashboardPage.SelectYearAsync(selectedYear);
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertScopeCategoryCardAsync(
+                dashboardPage,
+                expectedTitle,
+                ghgScope,
+                year,
+                getTitleAsync,
+                getNamesAsync,
+                getValuesAsync,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
+        }
+    }
+
+    private static async Task AssertEmissionTypesAcrossContextsAsync(
+        DashboardPage dashboardPage,
+        int ghgScope,
+        string emptyCategoriesMessage,
+        Func<Task<IReadOnlyList<string>>> getCategoryNamesAsync,
+        Func<string, Task<IReadOnlyList<string>>> getEmissionTypeNamesAsync,
+        Func<string, Task<IReadOnlyList<string>>> getEmissionTypeValuesAsync)
+    {
+        await dashboardPage.SelectYearAsync("All");
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertScopeEmissionTypesAsync(
+                ghgScope,
+                emptyCategoriesMessage,
+                getCategoryNamesAsync,
+                getEmissionTypeNamesAsync,
+                year: null,
+                getEmissionTypeValuesAsync,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
+        }
+
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
+            return;
+
+        var year = int.Parse(selectedYear, CultureInfo.InvariantCulture);
+        await dashboardPage.SelectYearAsync(selectedYear);
+        foreach (var context in DashboardEmissionContexts())
+        {
+            await dashboardPage.SelectContextAsync(context.Option);
+            await AssertScopeEmissionTypesAsync(
+                ghgScope,
+                emptyCategoriesMessage,
+                getCategoryNamesAsync,
+                getEmissionTypeNamesAsync,
+                year,
+                getEmissionTypeValuesAsync,
+                context.ProjectName,
+                context.ExcludeProject,
+                context.Option);
+        }
+    }
+
+    private static async Task AssertScopeEmissionsAcrossContextsAsync(
+        DashboardPage dashboardPage,
+        int ghgScope,
+        Func<Task<string>> readValue)
+    {
+        var contexts = DashboardEmissionContexts();
+        await dashboardPage.SelectYearAsync("All");
+        await AssertScopeEmissionsForContextsAsync(dashboardPage, year: null, ghgScope, readValue, contexts);
+
+        var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
+            return;
+
+        await dashboardPage.SelectYearAsync(selectedYear);
+        await AssertScopeEmissionsForContextsAsync(
+            dashboardPage,
+            int.Parse(selectedYear, CultureInfo.InvariantCulture),
+            ghgScope,
+            readValue,
+            contexts);
+    }
+
+    private static async Task AssertScopeEmissionsForContextsAsync(
+        DashboardPage dashboardPage,
+        int? year,
+        int ghgScope,
+        Func<Task<string>> readValue,
+        IReadOnlyList<(string Option, string? ProjectName, bool ExcludeProject)> contexts)
+    {
+        foreach (var context in contexts)
+        {
+            var expectedValue = FormatScopeEmissionsValue(
+                await SqlHelper.GetCarbonEmissionsTonnesByScopeAsync(
+                    year,
+                    ghgScope,
+                    context.ProjectName,
+                    context.ExcludeProject));
+
+            var valueBeforeSelect = await readValue();
+            await dashboardPage.SelectContextAsync(context.Option);
+            var actualValue = await WaitForScopeEmissionsValueAsync(readValue, expectedValue);
+            if (actualValue != expectedValue
+                && string.Equals(await readValue(), valueBeforeSelect, StringComparison.Ordinal))
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                actualValue = await WaitForScopeEmissionsValueAsync(readValue, expectedValue);
+            }
+
+            var yearLabel = year?.ToString(CultureInfo.InvariantCulture) ?? "All";
+            actualValue.Should().Be(expectedValue, $"{yearLabel}, {context.Option}");
+        }
+    }
+
+    private static async Task AssertTotalEmissionsForContextsAsync(
+        DashboardPage dashboardPage,
+        int? year,
+        IReadOnlyList<(string Option, string? ProjectName, bool ExcludeProject)> contexts)
+    {
+        foreach (var context in contexts)
+        {
+            var expectedValue = Math.Round(
+                await SqlHelper.GetTotalCarbonEmissionsTonnesAsync(year, context.ProjectName, context.ExcludeProject),
+                1,
+                MidpointRounding.AwayFromZero);
+
+            var valueBeforeSelect = await dashboardPage.GetTotalEmissionsValueAsync();
+            await dashboardPage.SelectContextAsync(context.Option);
+            var actualValue = await WaitForTotalEmissionsValueAsync(dashboardPage, expectedValue);
+            if (actualValue != expectedValue
+                && string.Equals(
+                    await dashboardPage.GetTotalEmissionsValueAsync(),
+                    valueBeforeSelect,
+                    StringComparison.Ordinal))
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                actualValue = await WaitForTotalEmissionsValueAsync(dashboardPage, expectedValue);
+            }
+
+            var yearLabel = year?.ToString(CultureInfo.InvariantCulture) ?? "All";
+            actualValue.Should().Be(expectedValue, $"{yearLabel}, {context.Option}");
+        }
+    }
+
+    private static async Task<decimal> WaitForTotalEmissionsValueAsync(
+        DashboardPage dashboardPage,
+        decimal expectedValue)
+    {
+        var actualValue = 0m;
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            actualValue = ParseMetricValueToOneDecimal(await dashboardPage.GetTotalEmissionsValueAsync());
+            if (actualValue == expectedValue)
+                break;
+
+            await Task.Delay(200);
+        }
+
+        return actualValue;
     }
 
     private static decimal ParseMetricValueToOneDecimal(string valueText)
