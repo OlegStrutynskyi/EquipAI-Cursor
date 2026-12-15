@@ -10,13 +10,12 @@ public class ImportPage : BasePage
     private ILocator ImportTitle => Page.Locator(
         "//h1[@id='invoice-import-title'] | //h1[contains(@class,'page-title')] | //h1[contains(@id,'title')]");
     private ILocator ImportMessage => Page.Locator(
-        "//p[@class='invoice-import__lead'] | //p[@class='telemetry-import__lead'] | //p[contains(@class,'waste-report-import__lead')] | //p[contains(@class,'vehicle-import__lead')] | //p[contains(@class,'page-header__lead')]");
+        "//p[@class='invoice-import__lead'] | //p[@class='telemetry-import__lead'] | //p[contains(@class,'waste-report-import__lead')] | //p[contains(@class,'page-header__lead')]");
     private ILocator BackBtn => Page.Locator("//a[contains(text(),'Back')]");
     private ILocator CsvFileLabel => Page.Locator("//span[@id='invoice-csv-file-label']");
     private ILocator PdfFileLabel => Page.Locator("//span[@id='invoice-pdf-file-label']");
     private ILocator ExcelFileLabel => Page.Locator(
         "//span[contains(translate(normalize-space(.),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'),'excel file')]");
-    private ILocator FleetFileLabel => Page.Locator("//span[normalize-space()='FLEET File']");
     private ILocator ImportSection => Page.Locator("//div[@class='form-file-picker']");
     private ILocator SelectFileSection => Page.Locator(
         "//div[contains(@class,'telemetry-import__field') and .//input[@type='file']] | //div[contains(@class,'form-file-picker')]");
@@ -41,15 +40,6 @@ public class ImportPage : BasePage
     private ILocator WasteCompanyError => Page.Locator("//input[@id='waste-company-name']/following-sibling::span");
     private ILocator WasteValidationLead => Page.Locator("//p[contains(@class,'waste-report-import__validation-lead')]");
     private ILocator WasteValidationList => Page.Locator("//ul[contains(@class,'waste-report-import__validation-list')]");
-    private ILocator FleetYearInput => Page.Locator("#vehicle-import-year");
-    private ILocator FleetYearError => Page.Locator("//input[@id='vehicle-import-year']/following-sibling::span[@role='alert']");
-    private ILocator FleetValidationLead => Page.Locator("p.vehicle-import__validation-lead");
-    private ILocator FleetValidationList => Page.Locator("ul.vehicle-import__validation-list");
-    private ILocator FleetValidationPagination =>
-        Page.Locator("nav[aria-label='Validation messages pagination']");
-    private ILocator FleetValidationNext => FleetValidationPagination
-        .Locator("button")
-        .Filter(new LocatorFilterOptions { HasText = "Next" });
     private ILocator WasteValidationPagination =>
         Page.Locator("nav[aria-label='Validation messages pagination']");
     private ILocator WasteValidationNext => WasteValidationPagination
@@ -118,14 +108,6 @@ public class ImportPage : BasePage
         await WaitForLoadedAsync();
     }
 
-    public async Task OpenFleetAsync()
-    {
-        var fleetPage = new FleetPage(Page);
-        await fleetPage.OpenAsync();
-        await fleetPage.ClickImportBtnAsync();
-        await WaitForLoadedAsync();
-    }
-
     public async Task WaitForLoadedAsync()
     {
         await ImportTitle.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
@@ -149,7 +131,6 @@ public class ImportPage : BasePage
     public Task<bool> IsCsvFileLabelVisibleAsync() => CsvFileLabel.IsVisibleAsync();
     public Task<bool> IsPdfFileLabelVisibleAsync() => PdfFileLabel.IsVisibleAsync();
     public Task<bool> IsExcelFileLabelVisibleAsync() => ExcelFileLabel.IsVisibleAsync();
-    public Task<bool> IsFleetFileLabelVisibleAsync() => FleetFileLabel.IsVisibleAsync();
     public Task<bool> IsImportSectionVisibleAsync() => ImportSection.IsVisibleAsync();
     public Task<bool> IsSelectFileSectionVisibleAsync() => SelectFileSection.IsVisibleAsync();
     public Task<bool> IsChooseFileBtnVisibleAsync() => ChooseFileBtn.IsVisibleAsync();
@@ -397,60 +378,6 @@ public class ImportPage : BasePage
                 $"Page {page + 1} of",
                 new LocatorAssertionsToContainTextOptions { Timeout = 10_000 });
             text = await WaitForDifferentValidationListAsync(text);
-        }
-
-        return string.Join("\n", pages);
-    }
-
-    public async Task<string> GetFleetValidationLeadAsync()
-    {
-        await FleetValidationLead.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        return NormalizeMultiline(await FleetValidationLead.InnerTextAsync());
-    }
-
-    public async Task<string> GetFleetValidationListTextAsync()
-    {
-        await FleetValidationList.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        return await ReadPagedValidationListAsync(FleetValidationList, FleetValidationPagination, FleetValidationNext);
-    }
-
-    public async Task<string> GetFleetYearValueAsync()
-    {
-        await FleetYearInput.WaitForAsync(new LocatorWaitForOptions
-        {
-            State = WaitForSelectorState.Visible,
-            Timeout = 60_000,
-        });
-        return (await FleetYearInput.InputValueAsync()).Trim();
-    }
-
-    public async Task<string> GetFleetYearErrorAsync()
-    {
-        await FleetYearError.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        return (await FleetYearError.InnerTextAsync()).Trim();
-    }
-
-    private async Task<string> ReadPagedValidationListAsync(
-        ILocator list,
-        ILocator pagination,
-        ILocator next)
-    {
-        var pages = new List<string>();
-        var text = NormalizeMultiline(await list.InnerTextAsync());
-        while (true)
-        {
-            pages.Add(text);
-            var (page, total) = await ReadValidationPagerAsync(pagination);
-            if (page >= total)
-                break;
-
-            await Assertions.Expect(next).ToBeEnabledAsync(
-                new LocatorAssertionsToBeEnabledOptions { Timeout = 10_000 });
-            await next.ClickAsync();
-            await Assertions.Expect(pagination).ToContainTextAsync(
-                $"Page {page + 1} of",
-                new LocatorAssertionsToContainTextOptions { Timeout = 10_000 });
-            text = await WaitForDifferentValidationListAsync(list, text);
         }
 
         return string.Join("\n", pages);
@@ -1155,21 +1082,6 @@ public class ImportPage : BasePage
         var utilityBillUploadPage = new UtilityBillUploadPage(Page);
         await utilityBillUploadPage.WaitForLoadedAsync();
         return utilityBillUploadPage;
-    }
-
-    public async Task<FleetPage> ClickBackToFleetAsync()
-    {
-        await BackBtn.ClickAsync();
-        await Page.WaitForURLAsync(
-            url =>
-            {
-                var path = new Uri(url).AbsolutePath.TrimEnd('/');
-                return path.Equals("/fleet", StringComparison.OrdinalIgnoreCase);
-            });
-
-        var fleetPage = new FleetPage(Page);
-        await fleetPage.WaitForLoadedAsync();
-        return fleetPage;
     }
 
     public async Task<WasteReportPage> ClickBackToWasteReportsAsync()
