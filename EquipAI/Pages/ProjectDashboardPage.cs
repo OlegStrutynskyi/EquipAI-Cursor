@@ -31,7 +31,10 @@ public class ProjectDashboardPage : BasePage
     private ILocator OfficesNote => Page.Locator("//p[@class='project-offices__note']");
     private ILocator OfficesEmptyMessage => Page.Locator("//p[@class='project-offices__empty']");
     private ILocator OfficesTable => Page.Locator("//table[contains(@class,'project-offices__table')]");
-    private ILocator JobsiteTrailersNote => OfficesNote.Nth(1);
+    private ILocator JobsiteTrailersTab => OfficesCard.Locator(
+        "//*[self::button or self::a or @role='tab'][normalize-space()='Jobsite Trailers']");
+    private ILocator JobsiteTrailersNote => OfficesCard.Locator(
+        "//p[contains(@class,'project-offices__note') and contains(., 'jobsite trailer')]");
     private ILocator JobsiteTrailersEmptyMessage => JobsiteTrailersNote.Locator(
         "xpath=following::p[contains(@class,'project-offices__empty')][1]");
     private ILocator FuelTab => Page.Locator("//button[normalize-space()='Fuel']");
@@ -224,10 +227,22 @@ public class ProjectDashboardPage : BasePage
         return NormalizeText(await OfficesNote.First.InnerTextAsync());
     }
 
+    public async Task ClickJobsiteTrailersTabAsync()
+    {
+        var tab = JobsiteTrailersTab.First;
+        await tab.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await tab.ClickAsync();
+        await JobsiteTrailersNote.First.WaitForAsync(new LocatorWaitForOptions
+        {
+            State = WaitForSelectorState.Visible,
+            Timeout = 10_000,
+        });
+    }
+
     public async Task<string> GetJobsiteTrailersNoteAsync()
     {
-        await JobsiteTrailersNote.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        return NormalizeText(await JobsiteTrailersNote.InnerTextAsync());
+        await JobsiteTrailersNote.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return NormalizeText(await JobsiteTrailersNote.First.InnerTextAsync());
     }
 
     public async Task<bool> IsOfficesEmptyMessageVisibleAsync()
@@ -249,13 +264,13 @@ public class ProjectDashboardPage : BasePage
         if (await JobsiteTrailersEmptyMessage.CountAsync() == 0)
             return false;
 
-        return await JobsiteTrailersEmptyMessage.IsVisibleAsync();
+        return await JobsiteTrailersEmptyMessage.First.IsVisibleAsync();
     }
 
     public async Task<string> GetJobsiteTrailersEmptyMessageAsync()
     {
-        await JobsiteTrailersEmptyMessage.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-        return NormalizeText(await JobsiteTrailersEmptyMessage.InnerTextAsync());
+        await JobsiteTrailersEmptyMessage.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return NormalizeText(await JobsiteTrailersEmptyMessage.First.InnerTextAsync());
     }
 
     public Task<IReadOnlyList<ProjectOfficesCardGridRow>> GetOfficesCardRowsAsync() =>
@@ -263,10 +278,16 @@ public class ProjectDashboardPage : BasePage
 
     public async Task<IReadOnlyList<ProjectOfficesCardGridRow>> GetJobsiteTrailersCardRowsAsync()
     {
-        if (await OfficesTable.CountAsync() < 2)
-            return [];
+        var tables = OfficesCard.Locator("//table[contains(@class,'project-offices__table')]");
+        var count = await tables.CountAsync();
+        for (var i = 0; i < count; i++)
+        {
+            var table = tables.Nth(i);
+            if (await table.IsVisibleAsync())
+                return await ReadOfficesTableRowsAsync(table);
+        }
 
-        return await ReadOfficesTableRowsAsync(OfficesTable.Nth(1));
+        return [];
     }
 
     private async Task<IReadOnlyList<ProjectOfficesCardGridRow>> ReadOfficesTableRowsAsync(ILocator officesTable)

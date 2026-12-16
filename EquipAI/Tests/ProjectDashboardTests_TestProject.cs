@@ -182,6 +182,7 @@ public class ProjectDashboardTests_TestProject : BaseTest
             Assert.Pass("Project does not have any Jobsite trailers.");
 
         var projectDashboardPage = await OpenProjectDashboardAsync();
+        await projectDashboardPage.ClickJobsiteTrailersTabAsync();
         await projectDashboardPage.SelectYearAsync("All");
         (await projectDashboardPage.GetJobsiteTrailersNoteAsync()).Should().Be(trailersNote);
         await AssertOfficesGridMatchesDbAsync(projectDashboardPage, projectName, null, null, kind: 1);
