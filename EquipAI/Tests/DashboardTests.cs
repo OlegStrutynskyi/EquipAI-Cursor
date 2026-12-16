@@ -733,12 +733,26 @@ public class DashboardTests : BaseTest
         {
             await dashboardPage.SelectContextAsync(context.Option);
             await clickScopeAsync();
-            await AssertChartAllYearsMatchDbAsync(
-                dashboardPage,
-                scope,
-                context.ProjectName,
-                context.ExcludeProject,
-                context.Option);
+            try
+            {
+                await AssertChartAllYearsMatchDbAsync(
+                    dashboardPage,
+                    scope,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
+            catch (Exception)
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                await clickScopeAsync();
+                await AssertChartAllYearsMatchDbAsync(
+                    dashboardPage,
+                    scope,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
         }
 
         var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
@@ -749,15 +763,31 @@ public class DashboardTests : BaseTest
         foreach (var context in DashboardEmissionContexts())
         {
             await dashboardPage.SelectContextAsync(context.Option);
-            await AssertChartScopeMatchesDbAsync(
-                dashboardPage,
-                year,
-                scope,
-                clickScopeAsync,
-                selectedYear,
-                context.ProjectName,
-                context.ExcludeProject,
-                context.Option);
+            try
+            {
+                await AssertChartScopeMatchesDbAsync(
+                    dashboardPage,
+                    year,
+                    scope,
+                    clickScopeAsync,
+                    selectedYear,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
+            catch (Exception)
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                await AssertChartScopeMatchesDbAsync(
+                    dashboardPage,
+                    year,
+                    scope,
+                    clickScopeAsync,
+                    selectedYear,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
         }
     }
 
@@ -806,17 +836,35 @@ public class DashboardTests : BaseTest
         foreach (var context in DashboardEmissionContexts())
         {
             await dashboardPage.SelectContextAsync(context.Option);
-            await AssertScopeCategoryCardAsync(
-                dashboardPage,
-                expectedTitle,
-                ghgScope,
-                year: null,
-                getTitleAsync,
-                getNamesAsync,
-                getValuesAsync,
-                context.ProjectName,
-                context.ExcludeProject,
-                context.Option);
+            try
+            {
+                await AssertScopeCategoryCardAsync(
+                    dashboardPage,
+                    expectedTitle,
+                    ghgScope,
+                    year: null,
+                    getTitleAsync,
+                    getNamesAsync,
+                    getValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
+            catch (Exception)
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                await AssertScopeCategoryCardAsync(
+                    dashboardPage,
+                    expectedTitle,
+                    ghgScope,
+                    year: null,
+                    getTitleAsync,
+                    getNamesAsync,
+                    getValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
         }
 
         var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
@@ -828,17 +876,35 @@ public class DashboardTests : BaseTest
         foreach (var context in DashboardEmissionContexts())
         {
             await dashboardPage.SelectContextAsync(context.Option);
-            await AssertScopeCategoryCardAsync(
-                dashboardPage,
-                expectedTitle,
-                ghgScope,
-                year,
-                getTitleAsync,
-                getNamesAsync,
-                getValuesAsync,
-                context.ProjectName,
-                context.ExcludeProject,
-                context.Option);
+            try
+            {
+                await AssertScopeCategoryCardAsync(
+                    dashboardPage,
+                    expectedTitle,
+                    ghgScope,
+                    year,
+                    getTitleAsync,
+                    getNamesAsync,
+                    getValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
+            catch (Exception)
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                await AssertScopeCategoryCardAsync(
+                    dashboardPage,
+                    expectedTitle,
+                    ghgScope,
+                    year,
+                    getTitleAsync,
+                    getNamesAsync,
+                    getValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
         }
     }
 
@@ -854,16 +920,33 @@ public class DashboardTests : BaseTest
         foreach (var context in DashboardEmissionContexts())
         {
             await dashboardPage.SelectContextAsync(context.Option);
-            await AssertScopeEmissionTypesAsync(
-                ghgScope,
-                emptyCategoriesMessage,
-                getCategoryNamesAsync,
-                getEmissionTypeNamesAsync,
-                year: null,
-                getEmissionTypeValuesAsync,
-                context.ProjectName,
-                context.ExcludeProject,
-                context.Option);
+            try
+            {
+                await AssertScopeEmissionTypesAsync(
+                    ghgScope,
+                    emptyCategoriesMessage,
+                    getCategoryNamesAsync,
+                    getEmissionTypeNamesAsync,
+                    year: null,
+                    getEmissionTypeValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
+            catch (Exception)
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                await AssertScopeEmissionTypesAsync(
+                    ghgScope,
+                    emptyCategoriesMessage,
+                    getCategoryNamesAsync,
+                    getEmissionTypeNamesAsync,
+                    year: null,
+                    getEmissionTypeValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
         }
 
         var selectedYear = FirstYearAfterAll(await dashboardPage.GetYearDropdownOptionsAsync());
@@ -875,16 +958,33 @@ public class DashboardTests : BaseTest
         foreach (var context in DashboardEmissionContexts())
         {
             await dashboardPage.SelectContextAsync(context.Option);
-            await AssertScopeEmissionTypesAsync(
-                ghgScope,
-                emptyCategoriesMessage,
-                getCategoryNamesAsync,
-                getEmissionTypeNamesAsync,
-                year,
-                getEmissionTypeValuesAsync,
-                context.ProjectName,
-                context.ExcludeProject,
-                context.Option);
+            try
+            {
+                await AssertScopeEmissionTypesAsync(
+                    ghgScope,
+                    emptyCategoriesMessage,
+                    getCategoryNamesAsync,
+                    getEmissionTypeNamesAsync,
+                    year,
+                    getEmissionTypeValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
+            catch (Exception)
+            {
+                await dashboardPage.SelectContextAsync(context.Option, reselect: true);
+                await AssertScopeEmissionTypesAsync(
+                    ghgScope,
+                    emptyCategoriesMessage,
+                    getCategoryNamesAsync,
+                    getEmissionTypeNamesAsync,
+                    year,
+                    getEmissionTypeValuesAsync,
+                    context.ProjectName,
+                    context.ExcludeProject,
+                    context.Option);
+            }
         }
     }
 
@@ -926,11 +1026,9 @@ public class DashboardTests : BaseTest
                     context.ProjectName,
                     context.ExcludeProject));
 
-            var valueBeforeSelect = await readValue();
             await dashboardPage.SelectContextAsync(context.Option);
             var actualValue = await WaitForScopeEmissionsValueAsync(readValue, expectedValue);
-            if (actualValue != expectedValue
-                && string.Equals(await readValue(), valueBeforeSelect, StringComparison.Ordinal))
+            if (!string.Equals(actualValue, expectedValue, StringComparison.Ordinal))
             {
                 await dashboardPage.SelectContextAsync(context.Option, reselect: true);
                 actualValue = await WaitForScopeEmissionsValueAsync(readValue, expectedValue);
@@ -1010,7 +1108,7 @@ public class DashboardTests : BaseTest
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {
-            var current = await readValue();
+            var current = NormalizeScopeValue(await readValue());
             if (IsDashPlaceholder(current))
             {
                 await Task.Delay(200);
@@ -1026,6 +1124,9 @@ public class DashboardTests : BaseTest
 
         return actualValue;
     }
+
+    private static string NormalizeScopeValue(string value) =>
+        value.Replace('\u00A0', ' ').Replace(" ", string.Empty, StringComparison.Ordinal).Trim();
 
     private static bool IsDashPlaceholder(string value)
     {

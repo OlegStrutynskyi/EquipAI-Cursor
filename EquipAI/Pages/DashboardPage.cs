@@ -553,6 +553,7 @@ public class DashboardPage : BasePage
             if (!text.Equals(year, StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            var overview = StartEmissionsOverviewWait();
             await option.ClickAsync();
             try
             {
@@ -570,6 +571,7 @@ public class DashboardPage : BasePage
             await selectedValue
                 .Filter(new LocatorFilterOptions { HasTextString = text })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 5_000 });
+            await WaitForOverviewQuietlyAsync(overview);
 
             try
             {
@@ -627,6 +629,7 @@ public class DashboardPage : BasePage
             if (!text.Equals(optionText, StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            var overview = StartEmissionsOverviewWait();
             await option.ClickAsync();
             try
             {
@@ -644,6 +647,7 @@ public class DashboardPage : BasePage
             await selectedValue
                 .Filter(new LocatorFilterOptions { HasTextString = optionText })
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = 5_000 });
+            await WaitForOverviewQuietlyAsync(overview);
             return;
         }
 
@@ -652,6 +656,30 @@ public class DashboardPage : BasePage
 
     private static string NormalizeOptionText(string? text) =>
         Regex.Replace((text ?? string.Empty).Replace('\u00A0', ' '), @"\s+", " ").Trim();
+
+    private Task<IResponse> StartEmissionsOverviewWait() =>
+        Page.WaitForResponseAsync(
+            response =>
+            {
+                if (!response.Ok)
+                    return false;
+
+                var path = new Uri(response.Url).AbsolutePath.TrimEnd('/');
+                return path.Equals("/api/emissions/overview", StringComparison.OrdinalIgnoreCase);
+            },
+            new PageWaitForResponseOptions { Timeout = 15_000 });
+
+    private static async Task WaitForOverviewQuietlyAsync(Task<IResponse> overview)
+    {
+        try
+        {
+            await overview;
+        }
+        catch (TimeoutException)
+        {
+            // The cards may already show the selected year and context.
+        }
+    }
 
     public async Task ClickScope1BtnAsync() => await ClickScopeBtnAsync(Scope1Btn);
 

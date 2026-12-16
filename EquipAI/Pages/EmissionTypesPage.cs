@@ -13,7 +13,7 @@ public class EmissionTypesPage : BasePage
     private ILocator DisplayNameCells => Page.Locator("//table[@class='table']//tr/td[2]");
     private ILocator DefaultUnitCells => Page.Locator("//table[@class='table']//tr/td[3]");
     private ILocator DeactivateDialog => Page.Locator(
-        "//div[(@role='alertdialog' or @role='dialog' or contains(@class,'modal')) and .//button[contains(normalize-space(),'Deactivate')]]");
+        "//div[@role='alertdialog' and .//button[normalize-space()='Deactivate']]");
     private ILocator DeactivateDialogTitle => DeactivateDialog.Locator("xpath=.//h2");
     private ILocator DeactivateDialogMessage => DeactivateDialog.Locator("xpath=.//p[@id='confirm-dialog-message']");
     private ILocator DeactivateDialogCancelBtn => DeactivateDialog.GetByRole(AriaRole.Button, new() { Name = "Cancel", Exact = true });

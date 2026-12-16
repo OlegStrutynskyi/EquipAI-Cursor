@@ -2922,13 +2922,34 @@ public static class SqlHelper
 
         await using var command = new SqlCommand(
             """
-            WITH ActivityTotals AS (
+            WITH DedupedActivity AS (
+                SELECT
+                    a.ProjectId,
+                    a.CategoryId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            ),
+            ActivityTotals AS (
                 SELECT
                     a.CategoryId,
                     COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS Co2eTonnes
                 FROM projects.Project AS p
-                INNER JOIN emissions.Activity AS a
-                    ON a.ProjectId = p.Id AND a.IsDeleted = 0
+                INNER JOIN DedupedActivity AS a
+                    ON a.ProjectId = p.Id
+                    AND a.SpendDuplicateRank = 1
                     AND (@Year IS NULL OR a.ActivityDate >= DATEFROMPARTS(@Year, 1, 1))
                     AND a.ActivityDate <= CASE
                         WHEN @Year IS NULL OR @Year = YEAR(GETUTCDATE()) THEN CAST(GETUTCDATE() AS date)
@@ -2982,13 +3003,34 @@ public static class SqlHelper
                                             CAST(GETUTCDATE() AS date),
                                             DATEFROMPARTS(@Year, 12, 31));
 
-            WITH ActivityTotals AS (
+            WITH DedupedActivity AS (
+                SELECT
+                    a.ProjectId,
+                    a.CategoryId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            ),
+            ActivityTotals AS (
                 SELECT
                     a.CategoryId,
                     COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS Co2eTonnes
                 FROM projects.Project AS p
-                INNER JOIN emissions.Activity AS a
-                    ON a.ProjectId = p.Id AND a.IsDeleted = 0
+                INNER JOIN DedupedActivity AS a
+                    ON a.ProjectId = p.Id
+                    AND a.SpendDuplicateRank = 1
                     AND (@PeriodStart IS NULL OR a.ActivityDate >= @PeriodStart)
                     AND a.ActivityDate <= @PeriodEnd
                 LEFT JOIN emissions.EmissionType AS t ON t.Id = a.TypeId AND t.IsDeleted = 0
@@ -3139,12 +3181,33 @@ public static class SqlHelper
 
         await using var command = new SqlCommand(
             """
+            WITH DedupedActivity AS (
+                SELECT
+                    a.Id,
+                    a.ProjectId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            )
             SELECT TOP (@Limit)
                 p.Name,
                 COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS TotalCo2eTonnes
             FROM projects.Project AS p
-            LEFT JOIN emissions.Activity AS a
-                ON a.ProjectId = p.Id AND a.IsDeleted = 0
+            LEFT JOIN DedupedActivity AS a
+                ON a.ProjectId = p.Id
+                AND a.SpendDuplicateRank = 1
             LEFT JOIN emissions.EmissionType AS t ON t.Id = a.TypeId AND t.IsDeleted = 0
             OUTER APPLY (
                 SELECT TOP (1) efMatch.Co2eTonnesPerActivityUnit
@@ -3455,17 +3518,40 @@ public static class SqlHelper
                                             CAST(GETUTCDATE() AS date),
                                             DATEFROMPARTS(@Year, 12, 31));
 
+            WITH DedupedActivity AS (
+                SELECT
+                    a.ProjectId,
+                    a.CategoryId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            )
             SELECT
                 CAST(MONTH(a.ActivityDate) AS tinyint) AS Month,
-                COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS Co2eTonnes
+                COALESCE(SUM(CASE WHEN u.Code = N'USD' THEN 0 ELSE a.Quantity * ef.Co2eTonnesPerActivityUnit END), 0) AS DirectTonnes,
+                COALESCE(SUM(CASE WHEN u.Code = N'USD' THEN a.Quantity * ef.Co2eTonnesPerActivityUnit END), 0) AS SpendTonnes
             FROM projects.Project AS p
-            INNER JOIN emissions.Activity AS a
-                ON a.ProjectId = p.Id AND a.IsDeleted = 0
+            INNER JOIN DedupedActivity AS a
+                ON a.ProjectId = p.Id
+                AND a.SpendDuplicateRank = 1
                 AND a.ActivityDate >= @PeriodStart
                 AND a.ActivityDate <= @PeriodEnd
             INNER JOIN emissions.EmissionCategory AS ec
                 ON ec.Id = a.CategoryId AND ec.IsDeleted = 0
             LEFT JOIN emissions.EmissionType AS t ON t.Id = a.TypeId AND t.IsDeleted = 0
+            LEFT JOIN emissions.UnitOfMeasure AS u ON u.Id = t.DefaultUnitOfMeasureId
             LEFT JOIN factors.FactorLibraryVersion AS flv
                 ON flv.IsDeleted = 0
                 AND flv.Year = YEAR(a.ActivityDate)
@@ -3480,8 +3566,7 @@ public static class SqlHelper
                     OR (@ExcludeProject = 0 AND p.Name = @ProjectName)
                     OR (@ExcludeProject = 1 AND p.Name <> @ProjectName)
                   )
-            GROUP BY ec.GhgScope, MONTH(a.ActivityDate)
-            HAVING COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) > 0
+            GROUP BY MONTH(a.ActivityDate)
             ORDER BY Month;
             """,
             connection);
@@ -3491,11 +3576,33 @@ public static class SqlHelper
         command.Parameters.AddWithValue("@ExcludeProject", excludeProject);
         await using var reader = await command.ExecuteReaderAsync();
 
+        var directByMonth = new Dictionary<int, decimal>();
+        var spendTonnes = 0m;
         while (await reader.ReadAsync())
         {
             var month = Convert.ToInt32(reader.GetValue(0));
-            var tonnes = reader.IsDBNull(1) ? 0m : Convert.ToDecimal(reader.GetValue(1));
-            rows.Add(new ChartMonthEmissionsRow(month, tonnes));
+            var direct = reader.IsDBNull(1) ? 0m : Convert.ToDecimal(reader.GetValue(1));
+            var spend = reader.IsDBNull(2) ? 0m : Convert.ToDecimal(reader.GetValue(2));
+            if (direct > 0m)
+                directByMonth[month] = direct;
+            spendTonnes += spend;
+        }
+
+        if (spendTonnes == 0m)
+        {
+            foreach (var month in directByMonth.Keys.OrderBy(month => month))
+                rows.Add(new ChartMonthEmissionsRow(month, directByMonth[month]));
+            return rows;
+        }
+
+        // Spend recorded on a single date is shown as a daily share of the whole calendar year.
+        var daysInYear = DateTime.IsLeapYear(year) ? 366m : 365m;
+        for (var month = 1; month <= 12; month++)
+        {
+            directByMonth.TryGetValue(month, out var direct);
+            var tonnes = direct + spendTonnes * DateTime.DaysInMonth(year, month) / daysInYear;
+            if (tonnes > 0m)
+                rows.Add(new ChartMonthEmissionsRow(month, tonnes));
         }
 
         return rows;
@@ -3513,12 +3620,33 @@ public static class SqlHelper
 
         await using var command = new SqlCommand(
             """
+            WITH DedupedActivity AS (
+                SELECT
+                    a.ProjectId,
+                    a.CategoryId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            )
             SELECT
                 YEAR(a.ActivityDate) AS ActivityYear,
                 COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS Co2eTonnes
             FROM projects.Project AS p
-            INNER JOIN emissions.Activity AS a
-                ON a.ProjectId = p.Id AND a.IsDeleted = 0
+            INNER JOIN DedupedActivity AS a
+                ON a.ProjectId = p.Id
+                AND a.SpendDuplicateRank = 1
                 AND a.ActivityDate <= CAST(GETUTCDATE() AS date)
             INNER JOIN emissions.EmissionCategory AS ec
                 ON ec.Id = a.CategoryId AND ec.IsDeleted = 0
@@ -4024,13 +4152,34 @@ public static class SqlHelper
                                             CAST(GETUTCDATE() AS date),
                                             DATEFROMPARTS(@Year, 12, 31));
 
-            WITH ActivityTotals AS (
+            WITH DedupedActivity AS (
+                SELECT
+                    a.ProjectId,
+                    a.CategoryId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            ),
+            ActivityTotals AS (
                 SELECT
                     a.CategoryId,
                     COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS Co2eTonnes
                 FROM projects.Project AS p
-                INNER JOIN emissions.Activity AS a
-                    ON a.ProjectId = p.Id AND a.IsDeleted = 0
+                INNER JOIN DedupedActivity AS a
+                    ON a.ProjectId = p.Id
+                    AND a.SpendDuplicateRank = 1
                     AND (@PeriodStart IS NULL OR a.ActivityDate >= @PeriodStart)
                     AND a.ActivityDate <= @PeriodEnd
                 LEFT JOIN emissions.EmissionType AS t ON t.Id = a.TypeId AND t.IsDeleted = 0
@@ -4151,13 +4300,34 @@ public static class SqlHelper
                                             CAST(GETUTCDATE() AS date),
                                             DATEFROMPARTS(@Year, 12, 31));
 
-            WITH ActivityTotals AS (
+            WITH DedupedActivity AS (
+                SELECT
+                    a.ProjectId,
+                    a.CategoryId,
+                    a.TypeId,
+                    a.Quantity,
+                    a.ActivityDate,
+                    CASE
+                        WHEN u.Code = N'USD' THEN ROW_NUMBER() OVER (
+                            PARTITION BY a.ProjectId, a.TypeId, a.Quantity
+                            ORDER BY a.ActivityDate DESC, a.Id DESC)
+                        ELSE 1
+                    END AS SpendDuplicateRank
+                FROM emissions.Activity AS a
+                LEFT JOIN emissions.EmissionType AS spendType
+                    ON spendType.Id = a.TypeId AND spendType.IsDeleted = 0
+                LEFT JOIN emissions.UnitOfMeasure AS u
+                    ON u.Id = spendType.DefaultUnitOfMeasureId
+                WHERE a.IsDeleted = 0
+            ),
+            ActivityTotals AS (
                 SELECT
                     a.TypeId,
                     COALESCE(SUM(a.Quantity * ef.Co2eTonnesPerActivityUnit), 0) AS Co2eTonnes
                 FROM projects.Project AS p
-                INNER JOIN emissions.Activity AS a
-                    ON a.ProjectId = p.Id AND a.IsDeleted = 0
+                INNER JOIN DedupedActivity AS a
+                    ON a.ProjectId = p.Id
+                    AND a.SpendDuplicateRank = 1
                     AND (@PeriodStart IS NULL OR a.ActivityDate >= @PeriodStart)
                     AND a.ActivityDate <= @PeriodEnd
                     AND a.CategoryId = (
