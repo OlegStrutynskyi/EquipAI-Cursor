@@ -806,8 +806,14 @@ public class _01_Setup_Data : BaseTest
     [Test]
     public async Task T27_Setup_CreateVehicle()
     {
+        const string type = "Truck";
         const string tag = Config.SetupVehicleTag;
         const string description = Config.SetupInvoiceLineDescription1;
+        const string fuelType = "Diesel";
+        const string emissionType = Config.SetupEmissionTypeName5;
+        const string project = Config.SetupProjectName1;
+        var startDate = new DateTime(2000, 1, 1);
+        var endDate = new DateTime(2020, 12, 31);
         const string assignment = "John Doe";
         const decimal miles = 100000m;
 
@@ -820,14 +826,14 @@ public class _01_Setup_Data : BaseTest
 
         var addVehiclePage = new AddVehiclePage(Fixture.Page);
         await addVehiclePage.OpenAsync();
-        await addVehiclePage.SelectTypeAsync("Truck");
+        await addVehiclePage.SelectTypeAsync(type);
         await addVehiclePage.FillTagAsync(tag);
         await addVehiclePage.FillDescriptionAsync(description);
-        await addVehiclePage.SelectFuelTypeAsync("Diesel");
-        await addVehiclePage.SelectEmissionTypeAsync(Config.SetupEmissionTypeName5);
-        var project = await addVehiclePage.SelectProjectAsync(Config.SetupProjectName1);
-        await addVehiclePage.FillStartDateAsync(new DateTime(2000, 1, 1));
-        await addVehiclePage.FillEndDateAsync(new DateTime(2020, 12, 31));
+        await addVehiclePage.SelectFuelTypeAsync(fuelType);
+        await addVehiclePage.SelectEmissionTypeAsync(emissionType);
+        var selectedProject = await addVehiclePage.SelectProjectAsync(project);
+        await addVehiclePage.FillStartDateAsync(startDate);
+        await addVehiclePage.FillEndDateAsync(endDate);
         await addVehiclePage.FillMileageAsync(miles.ToString(CultureInfo.InvariantCulture));
         await addVehiclePage.FillAssignmentAsync(assignment);
 
@@ -836,11 +842,11 @@ public class _01_Setup_Data : BaseTest
         var row = (await fleetPage.GetCurrentPageGridRowsAsync())
             .Single(gridRow => gridRow.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase));
 
-        row.Type.Should().Be("Truck");
+        row.Type.Should().Be(type);
         row.Description.Should().Be(description);
-        row.FuelType.Should().Be("Diesel");
-        row.EmissionType.Should().Be(Config.SetupEmissionTypeName5);
-        row.LatestProject.Should().Be(project);
+        row.FuelType.Should().Be(fuelType);
+        row.EmissionType.Should().Be(emissionType);
+        row.LatestProject.Should().Be(selectedProject);
         row.LatestMiles.Should().Be(miles.ToString("#,##0", CultureInfo.GetCultureInfo("en-US")));
         row.LatestAssignment.Should().Be(assignment);
     }
