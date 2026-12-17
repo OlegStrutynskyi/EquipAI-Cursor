@@ -309,6 +309,66 @@ public static class SqlHelper
         return options;
     }
 
+    public static async Task<IReadOnlyList<string>> GetMilesEmissionTypeDisplayNamesAsync()
+    {
+        var names = new List<string>();
+
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            """
+            SELECT t.DisplayName
+            FROM [emissions].[EmissionType] AS t
+            INNER JOIN [emissions].[UnitOfMeasure] AS u
+                ON u.Id = t.DefaultUnitOfMeasureId
+            WHERE t.IsDeleted = 0
+              AND u.IsDeleted = 0
+              AND u.Code = 'MI'
+            ORDER BY t.DisplayName
+            """,
+            connection);
+        await using var reader = await command.ExecuteReaderAsync();
+
+        while (await reader.ReadAsync())
+        {
+            var name = reader.IsDBNull(0) ? string.Empty : reader.GetString(0).Trim();
+            if (!string.IsNullOrEmpty(name))
+                names.Add(name);
+        }
+
+        return names;
+    }
+
+    public static async Task DeleteVehicleByTagAsync(string tag)
+    {
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            """
+            DECLARE @VehicleId bigint =
+                (SELECT Id FROM [fleet].[Vehicle] WHERE UnitNumber = @tag);
+
+            IF @VehicleId IS NULL
+                RETURN;
+
+            IF COL_LENGTH(N'emissions.Activity', N'VehicleId') IS NOT NULL
+            BEGIN
+                EXEC sp_executesql
+                    N'DELETE FROM [emissions].[Activity] WHERE VehicleId = @VehicleId',
+                    N'@VehicleId bigint',
+                    @VehicleId = @VehicleId;
+            END
+
+            DELETE FROM [fleet].[VehiclePeriod] WHERE VehicleId = @VehicleId;
+            DELETE FROM [fleet].[Vehicle] WHERE Id = @VehicleId;
+            """,
+            connection);
+        command.Parameters.AddWithValue("@tag", tag);
+        await command.ExecuteNonQueryAsync();
+    }
+
     public static async Task<IReadOnlyList<string>> GetSqftEmissionTypeDisplayNamesAsync()
     {
         var names = new List<string>();
@@ -1361,6 +1421,65 @@ public static class SqlHelper
             var id = Convert.ToInt64(reader.GetValue(8));
             rows.Add(new TelemetryGridDbRow(
                 month, equipmentTag, equipmentType, location, operatingHours, fuelType, createdAt, sourceType, id));
+        }
+
+        return rows;
+    }
+
+    public static async Task<IReadOnlyList<FleetGridDbRow>> GetFleetGridRowsAsync()
+    {
+        var rows = new List<FleetGridDbRow>();
+
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            """
+            SELECT
+                v.Id,
+                v.UnitNumber,
+                v.Description,
+                v.Type,
+                v.FuelType,
+                et.DisplayName,
+                pr.Code,
+                pr.Name,
+                p.Miles,
+                p.AssignedTo
+            FROM [fleet].[Vehicle] AS v
+            OUTER APPLY (
+                SELECT TOP (1)
+                    period.ProjectId,
+                    period.Miles,
+                    period.AssignedTo
+                FROM [fleet].[VehiclePeriod] AS period
+                WHERE period.VehicleId = v.Id
+                  AND period.IsDeleted = 0
+                ORDER BY period.StartDate DESC, period.Id DESC
+            ) AS p
+            LEFT JOIN [projects].[Project] AS pr
+                ON pr.Id = p.ProjectId
+            LEFT JOIN [emissions].[EmissionType] AS et
+                ON et.Id = v.EmissionTypeId
+            WHERE v.IsDeleted = 0
+            """,
+            connection);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            var id = Convert.ToInt64(reader.GetValue(0));
+            var tag = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
+            var description = reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim();
+            var type = reader.IsDBNull(3) ? 0 : Convert.ToInt32(reader.GetValue(3));
+            var fuelType = reader.IsDBNull(4) ? 0 : Convert.ToInt32(reader.GetValue(4));
+            var emissionType = reader.IsDBNull(5) ? string.Empty : reader.GetString(5).Trim();
+            var projectCode = reader.IsDBNull(6) ? string.Empty : reader.GetString(6).Trim();
+            var projectName = reader.IsDBNull(7) ? string.Empty : reader.GetString(7).Trim();
+            decimal? miles = reader.IsDBNull(8) ? null : Convert.ToDecimal(reader.GetValue(8));
+            var assignment = reader.IsDBNull(9) ? string.Empty : reader.GetString(9).Trim();
+            rows.Add(new FleetGridDbRow(
+                id, tag, description, type, fuelType, emissionType, projectCode, projectName, miles, assignment));
         }
 
         return rows;
@@ -4494,6 +4613,18 @@ public sealed record UtilityBillGridDbRow(
     DateTime? ImportDate,
     DateTime? ApproveRejectDate,
     string Source);
+
+public sealed record FleetGridDbRow(
+    long Id,
+    string Tag,
+    string Description,
+    int Type,
+    int FuelType,
+    string EmissionType,
+    string ProjectCode,
+    string ProjectName,
+    decimal? Miles,
+    string Assignment);
 
 public sealed record TelemetryGridDbRow(
     DateTime ReportingMonth,

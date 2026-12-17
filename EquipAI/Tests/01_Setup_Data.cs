@@ -779,6 +779,72 @@ public class _01_Setup_Data : BaseTest
         ticketNumbers.Should().Contain(ticketNumber2);
     }
 
+    [Explicit("Manual setup test. Run before the test suite.")]
+    [Test]
+    public async Task T26_Setup_CreateEmissionType5()
+    {
+        const string code = Config.SetupCode5;
+        const string displayName = Config.SetupEmissionTypeName5;
+
+        var emissionTypesPage = new EmissionTypesPage(Fixture.Page);
+        await emissionTypesPage.OpenAsync();
+
+        if (await emissionTypesPage.IsCodeInGridAsync(code))
+            Assert.Pass("Emission type 5 already exists.");
+
+        var addEmissionTypePage = await emissionTypesPage.ClickAddEmissionTypeBtnAsync();
+        await addEmissionTypePage.FillCodeAsync(code);
+        await addEmissionTypePage.FillDisplayNameAsync(displayName);
+        await addEmissionTypePage.SelectDefaultUnitByCodeAsync(Config.SetupDefaultUnitCodeMiles);
+        await addEmissionTypePage.SelectDefaultEmissionCategoryAsync(Config.SetupDefaultEmissionCategory2);
+        emissionTypesPage = await addEmissionTypePage.CreateEmissionTypeAsync();
+
+        (await emissionTypesPage.IsCodeInGridAsync(code)).Should().BeTrue();
+    }
+
+    [Explicit("Manual setup test. Run before the test suite.")]
+    [Test]
+    public async Task T27_Setup_CreateVehicle()
+    {
+        const string tag = Config.SetupVehicleTag;
+        const string description = Config.SetupInvoiceLineDescription1;
+        const string assignment = "John Doe";
+        const decimal miles = 100000m;
+
+        var fleetPage = new FleetPage(Fixture.Page);
+        await fleetPage.OpenAsync();
+        await fleetPage.SearchAsync(tag);
+        if ((await fleetPage.GetCurrentPageGridRowsAsync())
+            .Any(row => row.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase)))
+            Assert.Pass("Vehicle already exists.");
+
+        var addVehiclePage = new AddVehiclePage(Fixture.Page);
+        await addVehiclePage.OpenAsync();
+        await addVehiclePage.SelectTypeAsync("Truck");
+        await addVehiclePage.FillTagAsync(tag);
+        await addVehiclePage.FillDescriptionAsync(description);
+        await addVehiclePage.SelectFuelTypeAsync("Diesel");
+        await addVehiclePage.SelectEmissionTypeAsync(Config.SetupEmissionTypeName5);
+        var project = await addVehiclePage.SelectProjectAsync(Config.SetupProjectName1);
+        await addVehiclePage.FillStartDateAsync(new DateTime(2000, 1, 1));
+        await addVehiclePage.FillEndDateAsync(new DateTime(2020, 12, 31));
+        await addVehiclePage.FillMileageAsync(miles.ToString(CultureInfo.InvariantCulture));
+        await addVehiclePage.FillAssignmentAsync(assignment);
+
+        fleetPage = await addVehiclePage.SaveVehicleAsync();
+        await fleetPage.SearchAsync(tag);
+        var row = (await fleetPage.GetCurrentPageGridRowsAsync())
+            .Single(gridRow => gridRow.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase));
+
+        row.Type.Should().Be("Truck");
+        row.Description.Should().Be(description);
+        row.FuelType.Should().Be("Diesel");
+        row.EmissionType.Should().Be(Config.SetupEmissionTypeName5);
+        row.LatestProject.Should().Be(project);
+        row.LatestMiles.Should().Be(miles.ToString("#,##0", CultureInfo.GetCultureInfo("en-US")));
+        row.LatestAssignment.Should().Be(assignment);
+    }
+
     private static bool HasAutotestTelemetry(
         IReadOnlyList<TelemetryGridRow> rows,
         string equipmentType1,

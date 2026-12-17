@@ -62,11 +62,13 @@ public static class Config
     public const string SetupCode2 = "DONTDELETECODE2";
     public const string SetupCode3 = "DONTDELETECODE3";
     public const string SetupCode4 = "DONTDELETECODE4";
+    public const string SetupCode5 = "DONTDELETECODE5";
     public const string SetupCodePropane = "PROPANE";
     public const string SetupDefaultUnitCode1 = "US_GAL";
     public const string SetupDefaultUnitCode2 = "T";
     public const string SetupDefaultUnitCode3 = "KWH";
     public const string SetupDefaultUnitCode4 = "SQFT";
+    public const string SetupDefaultUnitCodeMiles = "MI";
     public const string SetupDefaultUnitName1 = "US Gallon";
     public const string SetupDefaultUnitName2 = "Tonne";
     public const string SetupDefaultUnitName3 = "Kilowatt-hour";
@@ -82,6 +84,8 @@ public static class Config
     public const string SetupEmissionTypeName2 = "DONT DELETE EMISSION TYPE 2";
     public const string SetupEmissionTypeName3 = "DONT DELETE EMISSION TYPE 3";
     public const string SetupEmissionTypeName4 = "DONT DELETE EMISSION TYPE 4";
+    public const string SetupEmissionTypeName5 = "DONT DELETE EMISSION TYPE 5";
+    public const string SetupVehicleTag = "DONT-Delete-TAG";
     public const string SetupEmissionNamePropane = "Propane";
     public const string SetupAliasUnit = "DONT DELETE ALIAS UNIT";
     public const string SetupAliasEmissionType = "DONT DELETE ALIAS EMISSION TYPE";
