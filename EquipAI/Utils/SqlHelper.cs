@@ -4546,6 +4546,169 @@ public static class SqlHelper
         return rows;
     }
 
+    public static async Task<bool> GetProjectHasFleetAsync(string projectName)
+    {
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            """
+            SELECT CASE WHEN EXISTS (
+                SELECT 1
+                FROM projects.Project AS p
+                INNER JOIN fleet.VehiclePeriod AS period
+                    ON period.ProjectId = p.Id
+                   AND period.IsDeleted = 0
+                INNER JOIN fleet.Vehicle AS v
+                    ON v.Id = period.VehicleId
+                   AND v.IsDeleted = 0
+                WHERE p.Name = @ProjectName
+                  AND p.IsDeleted = 0
+            ) THEN 1 ELSE 0 END
+            """,
+            connection);
+        command.Parameters.AddWithValue("@ProjectName", projectName);
+        var value = await command.ExecuteScalarAsync();
+        return value is not null and not DBNull && Convert.ToInt32(value) == 1;
+    }
+
+    public static async Task<IReadOnlyList<ProjectFleetDashboardDbRow>> GetProjectFleetDashboardAsync(
+        string projectName,
+        int? year)
+    {
+        var rows = new List<ProjectFleetDashboardDbRow>();
+
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            """
+            DECLARE @ProjectId bigint = (
+                SELECT Id
+                FROM projects.Project
+                WHERE Name = @ProjectName
+                  AND IsDeleted = 0
+            );
+            DECLARE @YearStart date = CASE WHEN @Year IS NULL THEN NULL ELSE DATEFROMPARTS(@Year, 1, 1) END;
+            DECLARE @YearEnd date = CASE WHEN @Year IS NULL THEN NULL ELSE DATEFROMPARTS(@Year, 12, 31) END;
+
+            SELECT
+                v.Id,
+                v.Type,
+                v.UnitNumber,
+                v.Description,
+                v.FuelType,
+                et.DisplayName,
+                COALESCE(miles.Miles, CAST(0 AS decimal(38, 15))) AS Miles,
+                assignment.Assignment,
+                COALESCE(emissions.Co2eTonnes, CAST(0 AS decimal(38, 15))) AS Co2eTonnes
+            FROM projects.Project AS p
+            INNER JOIN fleet.Vehicle AS v
+                ON v.IsDeleted = 0
+            LEFT JOIN emissions.EmissionType AS et
+                ON et.Id = v.EmissionTypeId
+               AND et.IsDeleted = 0
+            OUTER APPLY (
+                SELECT SUM(CAST(a.Quantity AS decimal(38, 15))) AS Miles
+                FROM emissions.Activity AS a
+                WHERE a.ProjectId = p.Id
+                  AND a.VehicleId = v.Id
+                  AND a.IsDeleted = 0
+                  AND (@Year IS NULL OR YEAR(a.ActivityDate) = @Year)
+            ) AS miles
+            OUTER APPLY (
+                SELECT STRING_AGG(assigned.AssignedTo, ', ')
+                    WITHIN GROUP (ORDER BY assigned.FirstStart, assigned.FirstId) AS Assignment
+                FROM (
+                    SELECT
+                        LTRIM(RTRIM(period.AssignedTo)) AS AssignedTo,
+                        MIN(period.StartDate) AS FirstStart,
+                        MIN(period.Id) AS FirstId
+                    FROM fleet.VehiclePeriod AS period
+                    WHERE period.VehicleId = v.Id
+                      AND period.ProjectId = p.Id
+                      AND period.IsDeleted = 0
+                      AND NULLIF(LTRIM(RTRIM(period.AssignedTo)), '') IS NOT NULL
+                      AND (
+                            @Year IS NULL
+                            OR (
+                                period.StartDate <= @YearEnd
+                                AND period.EndDate >= @YearStart
+                            )
+                      )
+                    GROUP BY LTRIM(RTRIM(period.AssignedTo))
+                ) AS assigned
+            ) AS assignment
+            OUTER APPLY (
+                SELECT SUM(
+                    CAST(a.Quantity AS decimal(38, 15))
+                    * CAST(ef.Co2eTonnesPerActivityUnit AS decimal(38, 15))
+                ) AS Co2eTonnes
+                FROM emissions.Activity AS a
+                INNER JOIN emissions.EmissionType AS t
+                    ON t.Id = a.TypeId
+                   AND t.IsDeleted = 0
+                OUTER APPLY (
+                    SELECT TOP (1) efMatch.Co2eTonnesPerActivityUnit
+                    FROM factors.EmissionFactor AS efMatch
+                    INNER JOIN factors.FactorLibraryVersion AS flv
+                        ON flv.Id = efMatch.FactorLibraryVersionId
+                       AND flv.IsDeleted = 0
+                    WHERE efMatch.IsDeleted = 0
+                      AND efMatch.TypeId = t.Id
+                      AND efMatch.UnitOfMeasureId = t.DefaultUnitOfMeasureId
+                      AND flv.Year = YEAR(a.ActivityDate)
+                    ORDER BY efMatch.Id
+                ) AS ef
+                WHERE a.ProjectId = p.Id
+                  AND a.VehicleId = v.Id
+                  AND a.IsDeleted = 0
+                  AND ef.Co2eTonnesPerActivityUnit IS NOT NULL
+                  AND (@Year IS NULL OR YEAR(a.ActivityDate) = @Year)
+            ) AS emissions
+            WHERE p.Id = @ProjectId
+              AND p.IsDeleted = 0
+              AND EXISTS (
+                    SELECT 1
+                    FROM fleet.VehiclePeriod AS period
+                    WHERE period.VehicleId = v.Id
+                      AND period.ProjectId = p.Id
+                      AND period.IsDeleted = 0
+                      AND (
+                            @Year IS NULL
+                            OR (
+                                period.StartDate <= @YearEnd
+                                AND period.EndDate >= @YearStart
+                            )
+                      )
+              )
+            ORDER BY Co2eTonnes DESC, v.UnitNumber;
+            """,
+            connection);
+        command.Parameters.AddWithValue("@ProjectName", projectName);
+        command.Parameters.Add(new SqlParameter("@Year", System.Data.SqlDbType.Int)
+        {
+            Value = year.HasValue ? year.Value : DBNull.Value,
+        });
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(new ProjectFleetDashboardDbRow(
+                Convert.ToInt64(reader.GetValue(0)),
+                reader.IsDBNull(1) ? 0 : Convert.ToInt32(reader.GetValue(1)),
+                reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim(),
+                reader.IsDBNull(3) ? string.Empty : reader.GetString(3).Trim(),
+                reader.IsDBNull(4) ? 0 : Convert.ToInt32(reader.GetValue(4)),
+                reader.IsDBNull(5) ? string.Empty : reader.GetString(5).Trim(),
+                reader.IsDBNull(6) ? 0m : Convert.ToDecimal(reader.GetValue(6)),
+                reader.IsDBNull(7) ? string.Empty : reader.GetString(7).Trim(),
+                reader.IsDBNull(8) ? 0m : Convert.ToDecimal(reader.GetValue(8))));
+        }
+
+        return rows;
+    }
+
     public static async Task<IReadOnlyList<ProjectUtilityBillDbRow>> GetProjectUtilityBillsAsync(string projectName)
     {
         var rows = new List<ProjectUtilityBillDbRow>();
@@ -5018,6 +5181,17 @@ public sealed record WasteReportGridDbRow(
     decimal? Tonnage,
     string EmissionType,
     string Company);
+
+public sealed record ProjectFleetDashboardDbRow(
+    long VehicleId,
+    int Type,
+    string Tag,
+    string Description,
+    int FuelType,
+    string EmissionType,
+    decimal Miles,
+    string Assignment,
+    decimal Co2eTonnes);
 
 public sealed record ProjectOfficesDashboardDbRow(
     long OfficeId,

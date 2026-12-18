@@ -37,6 +37,12 @@ public class ProjectDashboardPage : BasePage
         "//p[contains(@class,'project-offices__note') and contains(., 'jobsite trailer')]");
     private ILocator JobsiteTrailersEmptyMessage => JobsiteTrailersNote.Locator(
         "xpath=following::p[contains(@class,'project-offices__empty')][1]");
+    private ILocator FleetTab => OfficesCard.Locator(
+        "//*[self::button or self::a or @role='tab'][normalize-space()='Fleet']");
+    private ILocator FleetCard => Page.Locator("//section[contains(@class,'project-fleet')]");
+    private ILocator FleetNote => Page.Locator("//p[contains(@class,'project-fleet__note')]");
+    private ILocator FleetEmptyMessage => Page.Locator("//p[contains(@class,'project-fleet__empty')]");
+    private ILocator FleetTable => Page.Locator("//table[contains(@class,'project-fleet__table')]");
     private ILocator FuelTab => Page.Locator("//button[normalize-space()='Fuel']");
     private ILocator UtilityTab => Page.Locator("//button[normalize-space()='Utility' and not(contains(@class,'table__sort'))]");
     private ILocator TelemetryTab => Page.Locator("//button[normalize-space()='Telemetry']");
@@ -271,6 +277,79 @@ public class ProjectDashboardPage : BasePage
     {
         await JobsiteTrailersEmptyMessage.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
         return NormalizeText(await JobsiteTrailersEmptyMessage.First.InnerTextAsync());
+    }
+
+    public async Task ClickFleetTabAsync()
+    {
+        var tab = FleetTab.First;
+        await tab.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await tab.ClickAsync();
+        await FleetNote.First.WaitForAsync(new LocatorWaitForOptions
+        {
+            State = WaitForSelectorState.Visible,
+            Timeout = 10_000,
+        });
+    }
+
+    public async Task<string> GetFleetNoteAsync()
+    {
+        await FleetNote.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return NormalizeText(await FleetNote.First.InnerTextAsync());
+    }
+
+    public async Task<bool> IsFleetEmptyMessageVisibleAsync()
+    {
+        if (await FleetEmptyMessage.CountAsync() == 0)
+            return false;
+
+        return await FleetEmptyMessage.First.IsVisibleAsync();
+    }
+
+    public async Task<string> GetFleetEmptyMessageAsync()
+    {
+        await FleetEmptyMessage.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        return NormalizeText(await FleetEmptyMessage.First.InnerTextAsync());
+    }
+
+    public async Task<IReadOnlyList<string>> GetFleetGridColumnHeadersAsync()
+    {
+        await FleetTable.First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        var headers = await FleetTable.First.Locator("thead th").AllInnerTextsAsync();
+        return headers.Select(NormalizeText).Where(header => header.Length > 0).ToList();
+    }
+
+    public async Task<IReadOnlyList<ProjectFleetCardGridRow>> GetFleetCardRowsAsync()
+    {
+        if (await FleetTable.CountAsync() == 0 || !await FleetTable.First.IsVisibleAsync())
+            return [];
+
+        var rawRows = await FleetTable.First.EvaluateAsync<string[][]>(
+            """
+            table => [...table.querySelectorAll('tbody tr')]
+              .filter(tr => !tr.querySelector('.table__skeleton-bar'))
+              .map(tr => [...tr.querySelectorAll(':scope > td')]
+                .map(td => (td.innerText || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()))
+              .filter(cells => cells.some(cell => cell.length > 0))
+            """);
+
+        var result = new List<ProjectFleetCardGridRow>();
+        foreach (var cells in rawRows)
+        {
+            if (cells.Length < 8)
+                continue;
+
+            result.Add(new ProjectFleetCardGridRow(
+                cells[0],
+                cells[1],
+                cells[2],
+                cells[3],
+                cells[4],
+                cells[5],
+                cells[6],
+                cells[7]));
+        }
+
+        return result;
     }
 
     public Task<IReadOnlyList<ProjectOfficesCardGridRow>> GetOfficesCardRowsAsync() =>
@@ -1411,3 +1490,13 @@ public sealed record ProjectOfficesCardGridRow(
     string EmissionType,
     string Tonnes,
     string TonnesPerSquareFoot);
+
+public sealed record ProjectFleetCardGridRow(
+    string Type,
+    string Tag,
+    string Description,
+    string FuelType,
+    string EmissionType,
+    string Miles,
+    string Assignment,
+    string Tonnes);

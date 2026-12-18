@@ -202,7 +202,46 @@ public class ProjectDashboardTests_Haskell : BaseTest
     }
 
     [Test]
-    public async Task T13_HaskellDashboard_Data_Fuel()
+    public async Task T13_HaskellDashboard_FleetGrid()
+    {
+        const string fleetNote =
+            "One row per vehicle for the selected year. Assignment lists everyone it was assigned to on this project in that time.";
+        var expectedColumns = new[]
+        {
+            "TYPE",
+            "TAG",
+            "DESCRIPTION",
+            "FUEL TYPE",
+            "EMISSION TYPE",
+            "MILES",
+            "ASSIGNMENT",
+            "tCO2e",
+        };
+
+        var projectName = Config.DefaultEnterpriseProjectName;
+        if (!await SqlHelper.GetProjectHasFleetAsync(projectName))
+            Assert.Pass("Project does not have any Fleet.");
+
+        var projectDashboardPage = await OpenDefaultProjectDashboardAsync();
+        await projectDashboardPage.ClickFleetTabAsync();
+        await projectDashboardPage.SelectYearAsync("All");
+        (await projectDashboardPage.GetFleetNoteAsync()).Should().Be(fleetNote);
+        (await projectDashboardPage.GetFleetGridColumnHeadersAsync()).Should().Equal(expectedColumns);
+        await AssertFleetGridMatchesDbAsync(projectDashboardPage, projectName, null);
+
+        var selectedYear = GetYearAfterAll(await projectDashboardPage.GetYearDropdownOptionsAsync());
+        if (selectedYear is null)
+            return;
+
+        await projectDashboardPage.SelectYearAsync(selectedYear);
+        await AssertFleetGridMatchesDbAsync(
+            projectDashboardPage,
+            projectName,
+            int.Parse(selectedYear, CultureInfo.InvariantCulture));
+    }
+
+    [Test]
+    public async Task T14_HaskellDashboard_Data_Fuel()
     {
         var expectedColumns = new[]
         {
@@ -257,7 +296,7 @@ public class ProjectDashboardTests_Haskell : BaseTest
     }
 
     [Test]
-    public async Task T14_HaskellDashboard_Data_Utility()
+    public async Task T15_HaskellDashboard_Data_Utility()
     {
         var expectedColumns = new[]
         {
@@ -321,7 +360,7 @@ public class ProjectDashboardTests_Haskell : BaseTest
     }
 
     [Test]
-    public async Task T15_HaskellDashboard_Data_Telemetry()
+    public async Task T16_HaskellDashboard_Data_Telemetry()
     {
         var expectedColumns = new[]
         {
@@ -598,6 +637,92 @@ public class ProjectDashboardTests_Haskell : BaseTest
 
         actual.Should().Be(expected);
     }
+
+    private static async Task AssertFleetGridMatchesDbAsync(
+        ProjectDashboardPage projectDashboardPage,
+        string projectName,
+        int? year)
+    {
+        var dbRows = await SqlHelper.GetProjectFleetDashboardAsync(projectName, year);
+        if (dbRows.Count == 0)
+        {
+            var expectedMessage = year.HasValue
+                ? $"No vehicle was on the project in {year.Value}."
+                : "No vehicles recorded yet.";
+
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            var message = string.Empty;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (await projectDashboardPage.IsFleetEmptyMessageVisibleAsync())
+                {
+                    message = await projectDashboardPage.GetFleetEmptyMessageAsync();
+                    if (message == expectedMessage)
+                        break;
+                }
+
+                await Task.Delay(200);
+            }
+
+            message.Should().Be(expectedMessage);
+            return;
+        }
+
+        var expected = dbRows.Select(ToFleetCardRow).ToList();
+        var rowsDeadline = DateTime.UtcNow.AddSeconds(15);
+        IReadOnlyList<ProjectFleetCardGridRow> actual = [];
+        while (DateTime.UtcNow < rowsDeadline)
+        {
+            actual = await projectDashboardPage.GetFleetCardRowsAsync();
+            if (actual.SequenceEqual(expected))
+                break;
+
+            await Task.Delay(200);
+        }
+
+        actual.Should().Equal(expected);
+    }
+
+    private static ProjectFleetCardGridRow ToFleetCardRow(ProjectFleetDashboardDbRow row) =>
+        new(
+            FormatVehicleType(row.Type),
+            row.Tag,
+            FormatEmpty(row.Description),
+            FormatFuelType(row.FuelType),
+            FormatEmpty(row.EmissionType),
+            FormatFleetMiles(row.Miles),
+            FormatEmpty(row.Assignment),
+            FormatFleetTonnes(row.Co2eTonnes));
+
+    private static string FormatVehicleType(int type) => type switch
+    {
+        0 => "Other",
+        1 => "Truck",
+        2 => "SUV",
+        3 => "Heavy Machinery",
+        _ => type.ToString(CultureInfo.InvariantCulture),
+    };
+
+    private static string FormatFuelType(int fuelType) => fuelType switch
+    {
+        0 => "Gasoline",
+        1 => "Diesel",
+        2 => "Propane",
+        _ => fuelType.ToString(CultureInfo.InvariantCulture),
+    };
+
+    private static string FormatFleetMiles(decimal miles)
+    {
+        var rounded = Math.Round(miles, 2, MidpointRounding.AwayFromZero);
+        var culture = CultureInfo.GetCultureInfo("en-US");
+        return rounded == decimal.Truncate(rounded)
+            ? decimal.Truncate(rounded).ToString("#,##0", culture)
+            : rounded.ToString("#,##0.##", culture);
+    }
+
+    private static string FormatFleetTonnes(decimal tonnes) =>
+        Math.Round(tonnes, 2, MidpointRounding.AwayFromZero)
+            .ToString("#,##0.00", CultureInfo.InvariantCulture);
 
     private static async Task AssertOfficesGridMatchesDbAsync(
         ProjectDashboardPage projectDashboardPage,
