@@ -15,6 +15,11 @@ public class EditVehiclePage : VehiclePage
     private ILocator CancelBtn => Page.Locator("//button[normalize-space()='Cancel']");
     private ILocator SaveBtn => Page.Locator("//button[normalize-space()='Save']");
     private ILocator DeleteBtn => Page.Locator("//button[normalize-space()='Delete']");
+    private ILocator DeleteDialog => Page.Locator("//div[(@role='alertdialog' or @role='dialog') and .//*[normalize-space()='Delete vehicle']]");
+    private ILocator DeleteDialogTitle => DeleteDialog.Locator("xpath=.//h2");
+    private ILocator DeleteDialogMessage => DeleteDialog.Locator("xpath=.//p[@id='confirm-dialog-message']");
+    private ILocator DeleteDialogCancelBtn => DeleteDialog.Locator("xpath=.//button[normalize-space()='Cancel']");
+    private ILocator DeleteDialogConfirmBtn => DeleteDialog.Locator("xpath=.//button[normalize-space()='Delete']");
     private ILocator AddRowBtn => Page.Locator("//button[normalize-space()='Add row']");
     private ILocator RemoveRowBtns => Page.Locator("//button[normalize-space()='Remove row']");
     private ILocator TypeDropdown => SearchableSelect("vehicle-type");
@@ -28,6 +33,48 @@ public class EditVehiclePage : VehiclePage
     public Task<bool> IsCancelBtnVisibleAsync() => CancelBtn.IsVisibleAsync();
     public Task<bool> IsSaveBtnVisibleAsync() => SaveBtn.IsVisibleAsync();
     public Task<bool> IsDeleteBtnVisibleAsync() => DeleteBtn.IsVisibleAsync();
+    public Task<bool> IsDeleteDialogVisibleAsync() => DeleteDialog.IsVisibleAsync();
+    public Task<bool> IsDeleteDialogCancelBtnVisibleAsync() => DeleteDialogCancelBtn.IsVisibleAsync();
+    public Task<bool> IsDeleteDialogConfirmBtnVisibleAsync() => DeleteDialogConfirmBtn.IsVisibleAsync();
+
+    public async Task ClickDeleteBtnAsync()
+    {
+        await DeleteBtn.ClickAsync();
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+    }
+
+    public async Task<string> GetDeleteDialogTitleAsync()
+    {
+        await DeleteDialogTitle.WaitForAsync();
+        return Normalize(await DeleteDialogTitle.InnerTextAsync());
+    }
+
+    public async Task<string> GetDeleteDialogMessageAsync()
+    {
+        await DeleteDialogMessage.WaitForAsync();
+        return Normalize(await DeleteDialogMessage.InnerTextAsync());
+    }
+
+    public async Task ClickDeleteDialogCancelBtnAsync()
+    {
+        await DeleteDialogCancelBtn.ClickAsync();
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
+
+    public async Task ClickDeleteDialogConfirmBtnAsync()
+    {
+        var deleted = Page.WaitForResponseAsync(
+            response => response.Request.Method.Equals("DELETE", StringComparison.OrdinalIgnoreCase)
+                        && response.Url.Contains("/api/admin/fleet/vehicles", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForResponseOptions { Timeout = 20_000 });
+        await DeleteDialogConfirmBtn.ClickAsync();
+        var response = await deleted;
+        if (!response.Ok)
+            throw new InvalidOperationException($"Delete vehicle failed with status {(int)response.Status}.");
+
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
+
     public Task<bool> IsTagInputVisibleAsync() => TagInput.IsVisibleAsync();
     public Task<bool> IsDescriptionInputVisibleAsync() => DescriptionInput.IsVisibleAsync();
 

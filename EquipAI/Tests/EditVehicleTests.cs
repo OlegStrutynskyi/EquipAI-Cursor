@@ -308,6 +308,72 @@ public class EditVehicleTests : BaseTest
         }
     }
 
+    [Test]
+    public async Task T13_EditVehicle_ClickDelete()
+    {
+        const string expectedTitle = "Delete vehicle";
+        var expectedMessage = $"Delete vehicle {Config.SetupVehicleTag}? Its line items and their emissions are removed too.";
+        var vehicle = await SqlHelper.GetVehicleRestoreStateByTagAsync(Config.SetupVehicleTag);
+
+        try
+        {
+            var editVehiclePage = await OpenEditSetupVehicleAsync();
+            await editVehiclePage.ClickDeleteBtnAsync();
+
+            (await editVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeTrue();
+            (await editVehiclePage.GetDeleteDialogTitleAsync()).Should().Be(expectedTitle);
+            (await editVehiclePage.GetDeleteDialogMessageAsync()).Should().Be(expectedMessage);
+            (await editVehiclePage.IsDeleteDialogCancelBtnVisibleAsync()).Should().BeTrue();
+            (await editVehiclePage.IsDeleteDialogConfirmBtnVisibleAsync()).Should().BeTrue();
+
+            await editVehiclePage.ClickDeleteDialogCancelBtnAsync();
+            (await editVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
+            (await editVehiclePage.GetTitleAsync()).Should().Be("Edit Vehicle");
+            (await editVehiclePage.GetTagAsync()).Should().Be(Config.SetupVehicleTag);
+
+            await editVehiclePage.ClickDeleteBtnAsync();
+            await editVehiclePage.ClickDeleteDialogConfirmBtnAsync();
+            (await editVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
+
+            var fleetPage = new FleetPage(Fixture.Page);
+            await fleetPage.OpenAsync();
+            (await fleetPage.IsTagInGridAsync(Config.SetupVehicleTag)).Should().BeFalse();
+        }
+        finally
+        {
+            await SqlHelper.RestoreVehicleStateAsync(vehicle);
+        }
+    }
+
+    [Test]
+    public async Task T14_EditVehicle_AddRemoveRow()
+    {
+        var editVehiclePage = await OpenEditSetupVehicleAsync();
+
+        (await editVehiclePage.GetLineCountAsync()).Should().Be(1);
+        (await editVehiclePage.GetMileageAsync()).Should().Be("100000");
+        (await editVehiclePage.GetAssignmentAsync()).Should().Be("John Doe");
+
+        await editVehiclePage.ClickAddRowBtnAsync();
+
+        (await editVehiclePage.GetLineCountAsync()).Should().Be(2);
+
+        await editVehiclePage.ClickRemoveRowBtnAsync(2);
+
+        (await editVehiclePage.GetLineCountAsync()).Should().Be(1);
+        (await editVehiclePage.GetMileageAsync()).Should().Be("100000");
+        (await editVehiclePage.GetAssignmentAsync()).Should().Be("John Doe");
+        (await editVehiclePage.GetTagAsync()).Should().Be(Config.SetupVehicleTag);
+
+        var fleetPage = await editVehiclePage.ClickCancelBtnAsync();
+        editVehiclePage = await fleetPage.ClickEditBtnAsync(Config.SetupVehicleTag);
+
+        (await editVehiclePage.GetLineCountAsync()).Should().Be(1);
+        (await editVehiclePage.GetMileageAsync()).Should().Be("100000");
+        (await editVehiclePage.GetAssignmentAsync()).Should().Be("John Doe");
+        (await editVehiclePage.GetTagAsync()).Should().Be(Config.SetupVehicleTag);
+    }
+
     private async Task<EditVehiclePage> OpenEditSetupVehicleAsync()
     {
         var fleetPage = new FleetPage(Fixture.Page);

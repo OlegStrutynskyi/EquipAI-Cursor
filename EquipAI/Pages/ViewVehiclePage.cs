@@ -135,6 +135,20 @@ public class ViewVehiclePage : VehiclePage
         await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
     }
 
+    public async Task ClickDeleteDialogConfirmBtnAsync()
+    {
+        var deleted = Page.WaitForResponseAsync(
+            response => response.Request.Method.Equals("DELETE", StringComparison.OrdinalIgnoreCase)
+                        && response.Url.Contains("/api/admin/fleet/vehicles", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForResponseOptions { Timeout = 20_000 });
+        await DeleteDialogConfirmBtn.ClickAsync();
+        var response = await deleted;
+        if (!response.Ok)
+            throw new InvalidOperationException($"Delete vehicle failed with status {(int)response.Status}.");
+
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
+
     private static string Normalize(string? value) =>
         Regex.Replace((value ?? string.Empty).Replace('\u00A0', ' '), @"\s+", " ").Trim();
 }

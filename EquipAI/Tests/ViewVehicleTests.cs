@@ -79,20 +79,37 @@ public class ViewVehicleTests : BaseTest
         const string expectedTitle = "Delete vehicle";
         var expectedMessage = $"Delete vehicle {Config.SetupVehicleTag}? Its line items and their emissions are removed too.";
 
-        var viewVehiclePage = await OpenViewSetupVehicleAsync();
-        await viewVehiclePage.ClickDeleteBtnAsync();
+        var vehicle = await SqlHelper.GetVehicleRestoreStateByTagAsync(Config.SetupVehicleTag);
 
-        (await viewVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeTrue();
-        (await viewVehiclePage.GetDeleteDialogTitleAsync()).Should().Be(expectedTitle);
-        (await viewVehiclePage.GetDeleteDialogMessageAsync()).Should().Be(expectedMessage);
-        (await viewVehiclePage.IsDeleteDialogCancelBtnVisibleAsync()).Should().BeTrue();
-        (await viewVehiclePage.IsDeleteDialogConfirmBtnVisibleAsync()).Should().BeTrue();
+        try
+        {
+            var viewVehiclePage = await OpenViewSetupVehicleAsync();
+            await viewVehiclePage.ClickDeleteBtnAsync();
 
-        await viewVehiclePage.ClickDeleteDialogCancelBtnAsync();
-        (await viewVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
-        (await viewVehiclePage.GetTitleAsync()).Should().Be("View Vehicle");
-        (await viewVehiclePage.GetFieldAsync("Tag")).Should().Be(Config.SetupVehicleTag);
-        (await viewVehiclePage.GetLineItemRowsAsync()).Should().HaveCount(1);
+            (await viewVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeTrue();
+            (await viewVehiclePage.GetDeleteDialogTitleAsync()).Should().Be(expectedTitle);
+            (await viewVehiclePage.GetDeleteDialogMessageAsync()).Should().Be(expectedMessage);
+            (await viewVehiclePage.IsDeleteDialogCancelBtnVisibleAsync()).Should().BeTrue();
+            (await viewVehiclePage.IsDeleteDialogConfirmBtnVisibleAsync()).Should().BeTrue();
+
+            await viewVehiclePage.ClickDeleteDialogCancelBtnAsync();
+            (await viewVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
+            (await viewVehiclePage.GetTitleAsync()).Should().Be("View Vehicle");
+            (await viewVehiclePage.GetFieldAsync("Tag")).Should().Be(Config.SetupVehicleTag);
+            (await viewVehiclePage.GetLineItemRowsAsync()).Should().HaveCount(1);
+
+            await viewVehiclePage.ClickDeleteBtnAsync();
+            await viewVehiclePage.ClickDeleteDialogConfirmBtnAsync();
+            (await viewVehiclePage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
+
+            var fleetPage = new FleetPage(Fixture.Page);
+            await fleetPage.OpenAsync();
+            (await fleetPage.IsTagInGridAsync(Config.SetupVehicleTag)).Should().BeFalse();
+        }
+        finally
+        {
+            await SqlHelper.RestoreVehicleStateAsync(vehicle);
+        }
     }
 
     private async Task<ViewVehiclePage> OpenViewSetupVehicleAsync()
