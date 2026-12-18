@@ -340,6 +340,375 @@ public static class SqlHelper
         return names;
     }
 
+    public static async Task RestoreVehicleByTagAsync(string tag)
+    {
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(
+            "UPDATE [fleet].[Vehicle] SET IsDeleted = 0 WHERE UnitNumber = @tag",
+            connection);
+        command.Parameters.AddWithValue("@tag", tag);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public static async Task<VehicleRestoreState> GetVehicleRestoreStateByTagAsync(string tag)
+    {
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+
+        long vehicleId;
+        string unitNumber;
+        string? vin;
+        string description;
+        byte type;
+        byte status;
+        string? assignedTo;
+        DateTimeOffset createdAt;
+        DateTimeOffset updatedAt;
+        bool isDeleted;
+        Guid createdByUserId;
+        Guid? updatedByUserId;
+        long emissionTypeId;
+        byte fuelType;
+
+        await using (var vehicleCommand = new SqlCommand(
+            """
+            SELECT Id, UnitNumber, Vin, Description, Type, Status, AssignedTo,
+                   CreatedAt, UpdatedAt, IsDeleted, CreatedByUserId, UpdatedByUserId,
+                   EmissionTypeId, FuelType
+            FROM [fleet].[Vehicle]
+            WHERE UnitNumber = @tag AND IsDeleted = 0
+            """,
+            connection))
+        {
+            vehicleCommand.Parameters.AddWithValue("@tag", tag);
+            await using var reader = await vehicleCommand.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+                throw new InvalidOperationException($"Vehicle '{tag}' was not found.");
+
+            vehicleId = Convert.ToInt64(reader.GetValue(0));
+            unitNumber = reader.GetString(1);
+            vin = reader.IsDBNull(2) ? null : reader.GetString(2);
+            description = reader.GetString(3);
+            type = Convert.ToByte(reader.GetValue(4));
+            status = Convert.ToByte(reader.GetValue(5));
+            assignedTo = reader.IsDBNull(6) ? null : reader.GetString(6);
+            createdAt = reader.GetFieldValue<DateTimeOffset>(7);
+            updatedAt = reader.GetFieldValue<DateTimeOffset>(8);
+            isDeleted = reader.GetBoolean(9);
+            createdByUserId = reader.GetGuid(10);
+            updatedByUserId = reader.IsDBNull(11) ? null : reader.GetGuid(11);
+            emissionTypeId = Convert.ToInt64(reader.GetValue(12));
+            fuelType = Convert.ToByte(reader.GetValue(13));
+        }
+
+        var periods = new List<VehiclePeriodRestoreState>();
+        await using (var periodCommand = new SqlCommand(
+            """
+            SELECT Id, StartDate, EndDate, ProjectId, Miles, Odometer, Source, SourceNote,
+                   AssignedTo, CreatedAt, UpdatedAt, IsDeleted, CreatedByUserId, UpdatedByUserId,
+                   LinePosition
+            FROM [fleet].[VehiclePeriod]
+            WHERE VehicleId = @vehicleId
+            ORDER BY LinePosition, Id
+            """,
+            connection))
+        {
+            periodCommand.Parameters.AddWithValue("@vehicleId", vehicleId);
+            await using var reader = await periodCommand.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                periods.Add(new VehiclePeriodRestoreState(
+                    Convert.ToInt64(reader.GetValue(0)),
+                    reader.GetDateTime(1),
+                    reader.GetDateTime(2),
+                    Convert.ToInt64(reader.GetValue(3)),
+                    reader.GetDecimal(4),
+                    reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                    Convert.ToByte(reader.GetValue(6)),
+                    reader.IsDBNull(7) ? null : reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.GetFieldValue<DateTimeOffset>(9),
+                    reader.GetFieldValue<DateTimeOffset>(10),
+                    reader.GetBoolean(11),
+                    reader.GetGuid(12),
+                    reader.IsDBNull(13) ? null : reader.GetGuid(13),
+                    reader.GetInt32(14)));
+            }
+        }
+
+        var activities = new List<VehicleActivityRestoreState>();
+        await using (var activityCommand = new SqlCommand(
+            """
+            SELECT Id, ProjectId, TypeId, Quantity, ActivityDate, CreatedAt, UpdatedAt, IsDeleted,
+                   CreatedByUserId, UpdatedByUserId, Cost, CurrencyCode, Description, SourceId,
+                   UnitPrice, CategoryId, OfficeId, VehicleId
+            FROM [emissions].[Activity]
+            WHERE VehicleId = @vehicleId
+            ORDER BY Id
+            """,
+            connection))
+        {
+            activityCommand.Parameters.AddWithValue("@vehicleId", vehicleId);
+            await using var reader = await activityCommand.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                activities.Add(new VehicleActivityRestoreState(
+                    Convert.ToInt64(reader.GetValue(0)),
+                    Convert.ToInt64(reader.GetValue(1)),
+                    Convert.ToInt64(reader.GetValue(2)),
+                    reader.GetDecimal(3),
+                    reader.GetDateTime(4),
+                    reader.GetFieldValue<DateTimeOffset>(5),
+                    reader.GetFieldValue<DateTimeOffset>(6),
+                    reader.GetBoolean(7),
+                    reader.GetGuid(8),
+                    reader.IsDBNull(9) ? null : reader.GetGuid(9),
+                    reader.IsDBNull(10) ? null : reader.GetDecimal(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11),
+                    reader.IsDBNull(12) ? null : reader.GetString(12),
+                    Convert.ToInt64(reader.GetValue(13)),
+                    reader.IsDBNull(14) ? null : reader.GetDecimal(14),
+                    Convert.ToByte(reader.GetValue(15)),
+                    reader.IsDBNull(16) ? null : Convert.ToInt64(reader.GetValue(16)),
+                    reader.IsDBNull(17) ? null : Convert.ToInt64(reader.GetValue(17))));
+            }
+        }
+
+        return new VehicleRestoreState(
+            vehicleId,
+            unitNumber,
+            vin,
+            description,
+            type,
+            status,
+            assignedTo,
+            createdAt,
+            updatedAt,
+            isDeleted,
+            createdByUserId,
+            updatedByUserId,
+            emissionTypeId,
+            fuelType,
+            periods,
+            activities);
+    }
+
+    public static async Task RestoreVehicleStateAsync(VehicleRestoreState state)
+    {
+        await using var connection = new SqlConnection(Config.SqlConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+
+        await using (var updateVehicle = new SqlCommand(
+            """
+            UPDATE [fleet].[Vehicle]
+            SET UnitNumber = @unitNumber,
+                Vin = @vin,
+                Description = @description,
+                Type = @type,
+                Status = @status,
+                AssignedTo = @assignedTo,
+                CreatedAt = @createdAt,
+                UpdatedAt = @updatedAt,
+                IsDeleted = @isDeleted,
+                CreatedByUserId = @createdByUserId,
+                UpdatedByUserId = @updatedByUserId,
+                EmissionTypeId = @emissionTypeId,
+                FuelType = @fuelType
+            WHERE Id = @id
+            """,
+            connection,
+            transaction))
+        {
+            updateVehicle.Parameters.AddWithValue("@id", state.Id);
+            updateVehicle.Parameters.AddWithValue("@unitNumber", state.UnitNumber);
+            updateVehicle.Parameters.AddWithValue("@vin", (object?)state.Vin ?? DBNull.Value);
+            updateVehicle.Parameters.AddWithValue("@description", state.Description);
+            updateVehicle.Parameters.AddWithValue("@type", state.Type);
+            updateVehicle.Parameters.AddWithValue("@status", state.Status);
+            updateVehicle.Parameters.AddWithValue("@assignedTo", (object?)state.AssignedTo ?? DBNull.Value);
+            updateVehicle.Parameters.AddWithValue("@createdAt", state.CreatedAt);
+            updateVehicle.Parameters.AddWithValue("@updatedAt", state.UpdatedAt);
+            updateVehicle.Parameters.AddWithValue("@isDeleted", state.IsDeleted);
+            updateVehicle.Parameters.AddWithValue("@createdByUserId", state.CreatedByUserId);
+            updateVehicle.Parameters.AddWithValue("@updatedByUserId", (object?)state.UpdatedByUserId ?? DBNull.Value);
+            updateVehicle.Parameters.AddWithValue("@emissionTypeId", state.EmissionTypeId);
+            updateVehicle.Parameters.AddWithValue("@fuelType", state.FuelType);
+            await updateVehicle.ExecuteNonQueryAsync();
+        }
+
+        foreach (var period in state.Periods)
+        {
+            await using var updatePeriod = new SqlCommand(
+                """
+                UPDATE [fleet].[VehiclePeriod]
+                SET StartDate = @startDate,
+                    EndDate = @endDate,
+                    ProjectId = @projectId,
+                    Miles = @miles,
+                    Odometer = @odometer,
+                    Source = @source,
+                    SourceNote = @sourceNote,
+                    AssignedTo = @assignedTo,
+                    CreatedAt = @createdAt,
+                    UpdatedAt = @updatedAt,
+                    IsDeleted = @isDeleted,
+                    CreatedByUserId = @createdByUserId,
+                    UpdatedByUserId = @updatedByUserId,
+                    LinePosition = @linePosition
+                WHERE Id = @id AND VehicleId = @vehicleId
+                """,
+                connection,
+                transaction);
+            AddPeriodParameters(updatePeriod, state.Id, period);
+            if (await updatePeriod.ExecuteNonQueryAsync() > 0)
+                continue;
+
+            await using var insertPeriod = new SqlCommand(
+                """
+                SET IDENTITY_INSERT [fleet].[VehiclePeriod] ON;
+                INSERT INTO [fleet].[VehiclePeriod]
+                    (Id, VehicleId, StartDate, EndDate, ProjectId, Miles, Odometer, Source, SourceNote,
+                     AssignedTo, CreatedAt, UpdatedAt, IsDeleted, CreatedByUserId, UpdatedByUserId, LinePosition)
+                VALUES
+                    (@id, @vehicleId, @startDate, @endDate, @projectId, @miles, @odometer, @source, @sourceNote,
+                     @assignedTo, @createdAt, @updatedAt, @isDeleted, @createdByUserId, @updatedByUserId, @linePosition);
+                SET IDENTITY_INSERT [fleet].[VehiclePeriod] OFF;
+                """,
+                connection,
+                transaction);
+            AddPeriodParameters(insertPeriod, state.Id, period);
+            await insertPeriod.ExecuteNonQueryAsync();
+        }
+
+        await DeleteRowsNotInSnapshotAsync(
+            connection,
+            transaction,
+            "DELETE FROM [fleet].[VehiclePeriod] WHERE VehicleId = @vehicleId",
+            "DELETE FROM [fleet].[VehiclePeriod] WHERE VehicleId = @vehicleId AND Id NOT IN ({0})",
+            state.Id,
+            state.Periods.Select(period => period.Id).ToArray());
+
+        foreach (var activity in state.Activities)
+        {
+            await using var updateActivity = new SqlCommand(
+                """
+                UPDATE [emissions].[Activity]
+                SET ProjectId = @projectId,
+                    TypeId = @typeId,
+                    Quantity = @quantity,
+                    ActivityDate = @activityDate,
+                    CreatedAt = @createdAt,
+                    UpdatedAt = @updatedAt,
+                    IsDeleted = @isDeleted,
+                    CreatedByUserId = @createdByUserId,
+                    UpdatedByUserId = @updatedByUserId,
+                    Cost = @cost,
+                    CurrencyCode = @currencyCode,
+                    Description = @description,
+                    SourceId = @sourceId,
+                    UnitPrice = @unitPrice,
+                    CategoryId = @categoryId,
+                    OfficeId = @officeId,
+                    VehicleId = @vehicleId
+                WHERE Id = @id
+                """,
+                connection,
+                transaction);
+            AddActivityParameters(updateActivity, activity);
+            if (await updateActivity.ExecuteNonQueryAsync() > 0)
+                continue;
+
+            await using var insertActivity = new SqlCommand(
+                """
+                SET IDENTITY_INSERT [emissions].[Activity] ON;
+                INSERT INTO [emissions].[Activity]
+                    (Id, ProjectId, TypeId, Quantity, ActivityDate, CreatedAt, UpdatedAt, IsDeleted,
+                     CreatedByUserId, UpdatedByUserId, Cost, CurrencyCode, Description, SourceId,
+                     UnitPrice, CategoryId, OfficeId, VehicleId)
+                VALUES
+                    (@id, @projectId, @typeId, @quantity, @activityDate, @createdAt, @updatedAt, @isDeleted,
+                     @createdByUserId, @updatedByUserId, @cost, @currencyCode, @description, @sourceId,
+                     @unitPrice, @categoryId, @officeId, @vehicleId);
+                SET IDENTITY_INSERT [emissions].[Activity] OFF;
+                """,
+                connection,
+                transaction);
+            AddActivityParameters(insertActivity, activity);
+            await insertActivity.ExecuteNonQueryAsync();
+        }
+
+        await DeleteRowsNotInSnapshotAsync(
+            connection,
+            transaction,
+            "DELETE FROM [emissions].[Activity] WHERE VehicleId = @vehicleId",
+            "DELETE FROM [emissions].[Activity] WHERE VehicleId = @vehicleId AND Id NOT IN ({0})",
+            state.Id,
+            state.Activities.Select(activity => activity.Id).ToArray());
+
+        await transaction.CommitAsync();
+    }
+
+    private static async Task DeleteRowsNotInSnapshotAsync(
+        SqlConnection connection,
+        SqlTransaction transaction,
+        string deleteAllSql,
+        string deleteExceptSql,
+        long vehicleId,
+        IReadOnlyList<long> keptIds)
+    {
+        var sql = keptIds.Count == 0
+            ? deleteAllSql
+            : string.Format(System.Globalization.CultureInfo.InvariantCulture, deleteExceptSql, string.Join(",", keptIds));
+        await using var command = new SqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("@vehicleId", vehicleId);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static void AddPeriodParameters(SqlCommand command, long vehicleId, VehiclePeriodRestoreState period)
+    {
+        command.Parameters.AddWithValue("@id", period.Id);
+        command.Parameters.AddWithValue("@vehicleId", vehicleId);
+        command.Parameters.AddWithValue("@startDate", period.StartDate);
+        command.Parameters.AddWithValue("@endDate", period.EndDate);
+        command.Parameters.AddWithValue("@projectId", period.ProjectId);
+        command.Parameters.AddWithValue("@miles", period.Miles);
+        command.Parameters.AddWithValue("@odometer", (object?)period.Odometer ?? DBNull.Value);
+        command.Parameters.AddWithValue("@source", period.Source);
+        command.Parameters.AddWithValue("@sourceNote", (object?)period.SourceNote ?? DBNull.Value);
+        command.Parameters.AddWithValue("@assignedTo", (object?)period.AssignedTo ?? DBNull.Value);
+        command.Parameters.AddWithValue("@createdAt", period.CreatedAt);
+        command.Parameters.AddWithValue("@updatedAt", period.UpdatedAt);
+        command.Parameters.AddWithValue("@isDeleted", period.IsDeleted);
+        command.Parameters.AddWithValue("@createdByUserId", period.CreatedByUserId);
+        command.Parameters.AddWithValue("@updatedByUserId", (object?)period.UpdatedByUserId ?? DBNull.Value);
+        command.Parameters.AddWithValue("@linePosition", period.LinePosition);
+    }
+
+    private static void AddActivityParameters(SqlCommand command, VehicleActivityRestoreState activity)
+    {
+        command.Parameters.AddWithValue("@id", activity.Id);
+        command.Parameters.AddWithValue("@projectId", activity.ProjectId);
+        command.Parameters.AddWithValue("@typeId", activity.TypeId);
+        command.Parameters.AddWithValue("@quantity", activity.Quantity);
+        command.Parameters.AddWithValue("@activityDate", activity.ActivityDate);
+        command.Parameters.AddWithValue("@createdAt", activity.CreatedAt);
+        command.Parameters.AddWithValue("@updatedAt", activity.UpdatedAt);
+        command.Parameters.AddWithValue("@isDeleted", activity.IsDeleted);
+        command.Parameters.AddWithValue("@createdByUserId", activity.CreatedByUserId);
+        command.Parameters.AddWithValue("@updatedByUserId", (object?)activity.UpdatedByUserId ?? DBNull.Value);
+        command.Parameters.AddWithValue("@cost", (object?)activity.Cost ?? DBNull.Value);
+        command.Parameters.AddWithValue("@currencyCode", (object?)activity.CurrencyCode ?? DBNull.Value);
+        command.Parameters.AddWithValue("@description", (object?)activity.Description ?? DBNull.Value);
+        command.Parameters.AddWithValue("@sourceId", activity.SourceId);
+        command.Parameters.AddWithValue("@unitPrice", (object?)activity.UnitPrice ?? DBNull.Value);
+        command.Parameters.AddWithValue("@categoryId", activity.CategoryId);
+        command.Parameters.AddWithValue("@officeId", (object?)activity.OfficeId ?? DBNull.Value);
+        command.Parameters.AddWithValue("@vehicleId", (object?)activity.VehicleId ?? DBNull.Value);
+    }
+
     public static async Task DeleteVehicleByTagAsync(string tag)
     {
         await using var connection = new SqlConnection(Config.SqlConnectionString);
@@ -4705,6 +5074,61 @@ public sealed record FactorImportBatchGridDbRow(
     DateTime CreatedAt);
 
 public sealed record EmissionTypeEmissionsRow(string DisplayName, decimal Co2eTonnes);
+
+public sealed record VehicleRestoreState(
+    long Id,
+    string UnitNumber,
+    string? Vin,
+    string Description,
+    byte Type,
+    byte Status,
+    string? AssignedTo,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    bool IsDeleted,
+    Guid CreatedByUserId,
+    Guid? UpdatedByUserId,
+    long EmissionTypeId,
+    byte FuelType,
+    IReadOnlyList<VehiclePeriodRestoreState> Periods,
+    IReadOnlyList<VehicleActivityRestoreState> Activities);
+
+public sealed record VehiclePeriodRestoreState(
+    long Id,
+    DateTime StartDate,
+    DateTime EndDate,
+    long ProjectId,
+    decimal Miles,
+    int? Odometer,
+    byte Source,
+    string? SourceNote,
+    string? AssignedTo,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    bool IsDeleted,
+    Guid CreatedByUserId,
+    Guid? UpdatedByUserId,
+    int LinePosition);
+
+public sealed record VehicleActivityRestoreState(
+    long Id,
+    long ProjectId,
+    long TypeId,
+    decimal Quantity,
+    DateTime ActivityDate,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    bool IsDeleted,
+    Guid CreatedByUserId,
+    Guid? UpdatedByUserId,
+    decimal? Cost,
+    string? CurrencyCode,
+    string? Description,
+    long SourceId,
+    decimal? UnitPrice,
+    byte CategoryId,
+    long? OfficeId,
+    long? VehicleId);
 
 public sealed record ProjectGridRow(string Code, string Name, string Address, string CountryCode, DateTime? StartDate, bool IsActive);
 

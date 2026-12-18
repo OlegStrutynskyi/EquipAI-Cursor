@@ -63,12 +63,20 @@ public class FleetTests : BaseTest
         var fleetPage = new FleetPage(Fixture.Page);
         await fleetPage.OpenAsync();
 
-        var expected = (await SqlHelper.GetFleetGridRowsAsync())
-            .Select(ToGridRow)
-            .OrderBy(row => row.Tag, StringComparer.OrdinalIgnoreCase)
-            .ToList();
         var actual = (await fleetPage.GetGridRowsAsync())
             .Select(ToActualRow)
+            .OrderBy(row => row.Tag, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (actual.Count == 0)
+        {
+            (await fleetPage.GetGridEmptyMessageAsync("No vehicles yet. Add one to start."))
+                .Should().Be("No vehicles yet. Add one to start.");
+            return;
+        }
+
+        var expected = (await SqlHelper.GetFleetGridRowsAsync())
+            .Select(ToGridRow)
             .OrderBy(row => row.Tag, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -81,6 +89,15 @@ public class FleetTests : BaseTest
         }
 
         actual.Should().Equal(expected);
+
+        var actions = await fleetPage.GetGridActionsAsync();
+        actions.Should().HaveCount(actual.Count);
+        foreach (var row in actions)
+        {
+            row.Actions.Should().Contain("View", because: $"row {row.Tag} should have a View button");
+            row.Actions.Should().Contain("Edit", because: $"row {row.Tag} should have an Edit button");
+            row.Actions.Should().Contain("Delete", because: $"row {row.Tag} should have a Delete button");
+        }
     }
 
     [Test]
@@ -138,6 +155,68 @@ public class FleetTests : BaseTest
         await AssertFleetSearchAsync(fleetPage, "haskell");
         await AssertFleetSearchAsync(fleetPage, "jane");
         await AssertFleetSearchAsync(fleetPage, "driven");
+    }
+
+    [Test]
+    public async Task T07_Fleet_ClickViewBtn()
+    {
+        const string expectedTitle = "View Vehicle";
+        var expectedSubtitle = $"Tag {Config.SetupVehicleTag}";
+
+        var fleetPage = new FleetPage(Fixture.Page);
+        await fleetPage.OpenAsync();
+        var vehiclePage = await fleetPage.ClickViewBtnAsync(Config.SetupVehicleTag);
+
+        (await vehiclePage.GetTitleAsync()).Should().Be(expectedTitle);
+        (await vehiclePage.GetSubtitleAsync()).Should().Be(expectedSubtitle);
+    }
+
+    [Test]
+    public async Task T08_Fleet_ClickEditBtn()
+    {
+        const string expectedTitle = "Edit Vehicle";
+        var expectedSubtitle = $"Tag {Config.SetupVehicleTag}";
+
+        var fleetPage = new FleetPage(Fixture.Page);
+        await fleetPage.OpenAsync();
+        var vehiclePage = await fleetPage.ClickEditBtnAsync(Config.SetupVehicleTag);
+
+        (await vehiclePage.GetTitleAsync()).Should().Be(expectedTitle);
+        (await vehiclePage.GetSubtitleAsync()).Should().Be(expectedSubtitle);
+    }
+
+    [Test]
+    public async Task T09_Fleet_ClickDeleteBtn()
+    {
+        var tag = Config.SetupVehicleTag;
+        const string expectedTitle = "Delete vehicle";
+        var expectedMessage = $"Delete vehicle {tag}? Its line items and their emissions are removed too.";
+
+        try
+        {
+            var fleetPage = new FleetPage(Fixture.Page);
+            await fleetPage.OpenAsync();
+
+            await fleetPage.ClickDeleteBtnAsync(tag);
+            (await fleetPage.IsDeleteDialogVisibleAsync()).Should().BeTrue();
+            (await fleetPage.GetDeleteDialogTitleAsync()).Should().Be(expectedTitle);
+            (await fleetPage.GetDeleteDialogMessageAsync()).Should().Be(expectedMessage);
+            (await fleetPage.IsDeleteDialogCancelBtnVisibleAsync()).Should().BeTrue();
+            (await fleetPage.IsDeleteDialogConfirmBtnVisibleAsync()).Should().BeTrue();
+
+            await fleetPage.ClickDeleteDialogCancelBtnAsync();
+            (await fleetPage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
+            (await fleetPage.IsTagInGridAsync(tag)).Should().BeTrue();
+
+            await fleetPage.ClickDeleteBtnAsync(tag);
+            await fleetPage.ClickDeleteDialogConfirmBtnAsync();
+            (await fleetPage.IsDeleteDialogVisibleAsync()).Should().BeFalse();
+            (await fleetPage.IsTagInGridAsync(tag)).Should().BeFalse();
+        }
+        finally
+        {
+            await SqlHelper.RestoreVehicleByTagAsync(tag);
+        }
     }
 
     private static async Task AssertFleetSearchAsync(FleetPage fleetPage, string term)

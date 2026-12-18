@@ -16,6 +16,11 @@ public class FleetPage : BasePage
     private ILocator Grid => Page.Locator("table.table").Locator("visible=true").First;
     private ILocator NextPageBtn => Page.Locator("nav.pagination button").Filter(new LocatorFilterOptions { HasTextString = "Next" });
     private ILocator PreviousPageBtn => Page.Locator("nav.pagination button").Filter(new LocatorFilterOptions { HasTextString = "Previous" });
+    private ILocator DeleteDialog => Page.Locator("//div[(@role='alertdialog' or @role='dialog') and .//*[normalize-space()='Delete vehicle']]");
+    private ILocator DeleteDialogTitle => DeleteDialog.Locator("xpath=.//h2");
+    private ILocator DeleteDialogMessage => DeleteDialog.Locator("xpath=.//p[@id='confirm-dialog-message']");
+    private ILocator DeleteDialogCancelBtn => DeleteDialog.Locator("xpath=.//button[normalize-space()='Cancel']");
+    private ILocator DeleteDialogConfirmBtn => DeleteDialog.Locator("xpath=.//button[normalize-space()='Delete']");
 
     public async Task OpenAsync()
     {
@@ -27,6 +32,33 @@ public class FleetPage : BasePage
     {
         await PageTitle.First.WaitForAsync();
         await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await WaitForGridContentAsync();
+    }
+
+    private async Task WaitForGridContentAsync()
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await Grid.Locator("tbody tr").CountAsync() > 0)
+                return;
+
+            if (await IsGridMessageVisibleAsync("No vehicles yet. Add one to start.")
+                || await IsEmptySearchMessageVisibleAsync())
+                return;
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException("Fleet grid did not finish loading.");
+    }
+
+    private async Task<bool> IsGridMessageVisibleAsync(string messageText)
+    {
+        var message = Grid.Locator("tbody").GetByText(
+            messageText,
+            new LocatorGetByTextOptions { Exact = true });
+        return await message.CountAsync() > 0 && await message.First.IsVisibleAsync();
     }
 
     public async Task<string> GetTitleAsync()
@@ -64,6 +96,86 @@ public class FleetPage : BasePage
     public async Task<string> GetSearchPlaceholderAsync() =>
         (await SearchInput.GetAttributeAsync("placeholder"))?.Trim() ?? string.Empty;
 
+    public async Task<bool> IsTagInGridAsync(string tag)
+    {
+        await SearchAsync(tag);
+        return (await GetCurrentPageGridRowsAsync())
+            .Any(row => row.Tag.Equals(tag, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task<ViewVehiclePage> ClickViewBtnAsync(string tag)
+    {
+        await SearchAsync(tag);
+        var row = Grid.Locator("tbody tr").Filter(new LocatorFilterOptions { HasTextString = tag }).First;
+        await row.Locator("button").Filter(new LocatorFilterOptions { HasTextString = "View" }).ClickAsync();
+        await Page.WaitForURLAsync(
+            url => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                   && uri.AbsolutePath.StartsWith("/admin/vehicles/", StringComparison.OrdinalIgnoreCase)
+                   && !uri.AbsolutePath.EndsWith("/edit", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForURLOptions { Timeout = 20_000 });
+        var viewVehiclePage = new ViewVehiclePage(Page);
+        await viewVehiclePage.WaitForLoadedAsync();
+        return viewVehiclePage;
+    }
+
+    public async Task<EditVehiclePage> ClickEditBtnAsync(string tag)
+    {
+        await SearchAsync(tag);
+        var row = Grid.Locator("tbody tr").Filter(new LocatorFilterOptions { HasTextString = tag }).First;
+        await row.Locator("button").Filter(new LocatorFilterOptions { HasTextString = "Edit" }).ClickAsync();
+        await Page.WaitForURLAsync(
+            url => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                   && uri.AbsolutePath.EndsWith("/edit", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForURLOptions { Timeout = 20_000 });
+        var editVehiclePage = new EditVehiclePage(Page);
+        await editVehiclePage.WaitForLoadedAsync();
+        return editVehiclePage;
+    }
+
+    public async Task ClickDeleteBtnAsync(string tag)
+    {
+        await SearchAsync(tag);
+        var row = Grid.Locator("tbody tr").Filter(new LocatorFilterOptions { HasTextString = tag }).First;
+        await row.Locator("button").Filter(new LocatorFilterOptions { HasTextString = "Delete" }).ClickAsync();
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+    }
+
+    public async Task<string> GetDeleteDialogTitleAsync()
+    {
+        await DeleteDialogTitle.WaitForAsync();
+        return NormalizeGridText(await DeleteDialogTitle.InnerTextAsync());
+    }
+
+    public async Task<string> GetDeleteDialogMessageAsync()
+    {
+        await DeleteDialogMessage.WaitForAsync();
+        return NormalizeGridText(await DeleteDialogMessage.InnerTextAsync());
+    }
+
+    public Task<bool> IsDeleteDialogVisibleAsync() => DeleteDialog.IsVisibleAsync();
+    public Task<bool> IsDeleteDialogCancelBtnVisibleAsync() => DeleteDialogCancelBtn.IsVisibleAsync();
+    public Task<bool> IsDeleteDialogConfirmBtnVisibleAsync() => DeleteDialogConfirmBtn.IsVisibleAsync();
+
+    public async Task ClickDeleteDialogCancelBtnAsync()
+    {
+        await DeleteDialogCancelBtn.ClickAsync();
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
+
+    public async Task ClickDeleteDialogConfirmBtnAsync()
+    {
+        var deleted = Page.WaitForResponseAsync(
+            response => response.Request.Method.Equals("DELETE", StringComparison.OrdinalIgnoreCase)
+                        && response.Url.Contains("/api/admin/fleet/vehicles", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForResponseOptions { Timeout = 20_000 });
+        await DeleteDialogConfirmBtn.ClickAsync();
+        var response = await deleted;
+        if (!response.Ok)
+            throw new InvalidOperationException($"Delete vehicle failed with status {(int)response.Status}.");
+
+        await DeleteDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+    }
+
     public async Task ClickAddVehicleAsync()
     {
         await AddVehicleBtn.ClickAsync();
@@ -73,6 +185,9 @@ public class FleetPage : BasePage
 
     public async Task SearchAsync(string text)
     {
+        if ((await SearchInput.InputValueAsync()).Equals(text, StringComparison.Ordinal))
+            await SearchInput.FillAsync(string.Empty);
+
         var responseTask = Page.WaitForResponseAsync(
             response => IsFleetListResponse(response, ("Search", text)),
             new PageWaitForResponseOptions { Timeout = 15_000 });
@@ -82,10 +197,13 @@ public class FleetPage : BasePage
         await WaitForGridTagsAsync(expectedTags, emptyWhenNoTags: true);
     }
 
-    public async Task<string> GetGridEmptyMessageAsync()
+    public Task<string> GetGridEmptyMessageAsync() =>
+        GetGridEmptyMessageAsync("No vehicles match your search.");
+
+    public async Task<string> GetGridEmptyMessageAsync(string expectedMessage)
     {
         var message = Grid.Locator("tbody").GetByText(
-            "No vehicles match your search.",
+            expectedMessage,
             new LocatorGetByTextOptions { Exact = true });
         await message.First.WaitForAsync(new LocatorWaitForOptions
         {
@@ -150,6 +268,51 @@ public class FleetPage : BasePage
         while (true)
         {
             foreach (var row in await ReadGridRowsAsync())
+            {
+                if (seen.Add(row.Tag))
+                    result.Add(row);
+            }
+
+            if (!await CanGoToAdjacentPageAsync(NextPageBtn))
+                break;
+
+            var before = string.Join("|", (await ReadGridRowsAsync()).Select(row => row.Tag));
+            await NextPageBtn.EvaluateAsync("el => el.click()");
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            var changed = false;
+            while (DateTime.UtcNow < deadline)
+            {
+                var after = string.Join("|", (await ReadGridRowsAsync()).Select(row => row.Tag));
+                if (!string.Equals(after, before, StringComparison.Ordinal) && after.Length > 0)
+                {
+                    changed = true;
+                    break;
+                }
+
+                await Task.Delay(150);
+            }
+
+            if (!changed)
+                break;
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<FleetGridActions>> GetGridActionsAsync()
+    {
+        await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        while (await CanGoToAdjacentPageAsync(PreviousPageBtn))
+        {
+            await PreviousPageBtn.EvaluateAsync("el => el.click()");
+            await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        }
+
+        var result = new List<FleetGridActions>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (true)
+        {
+            foreach (var row in await ReadGridActionsAsync())
             {
                 if (seen.Add(row.Tag))
                     result.Add(row);
@@ -258,6 +421,33 @@ public class FleetPage : BasePage
         return result;
     }
 
+    private async Task<IReadOnlyList<FleetGridActions>> ReadGridActionsAsync()
+    {
+        await Grid.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        var rows = await Grid.EvaluateAsync<string[][]>(
+            """
+            table => [...table.querySelectorAll('tbody tr')]
+              .map(tr => {
+                const cells = [...tr.querySelectorAll('td')];
+                if (cells.length < 2)
+                  return null;
+                const tag = (cells[1]?.innerText || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+                if (!tag)
+                  return null;
+                const actions = [...cells[cells.length - 1].querySelectorAll('a, button')]
+                  .map(el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || '')
+                    .replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim())
+                  .filter(text => text.length > 0);
+                return [tag, ...actions];
+              })
+              .filter(row => row !== null)
+            """);
+
+        return rows
+            .Select(row => new FleetGridActions(row[0], row.Skip(1).ToList()))
+            .ToList();
+    }
+
     private async Task<bool> CanGoToAdjacentPageAsync(ILocator button)
     {
         if (await button.CountAsync() == 0 || !await button.IsVisibleAsync())
@@ -328,6 +518,8 @@ public class FleetPage : BasePage
     private static string NormalizeGridText(string? text) =>
         Regex.Replace((text ?? string.Empty).Replace('\u00A0', ' '), @"\s+", " ").Trim();
 }
+
+public sealed record FleetGridActions(string Tag, IReadOnlyList<string> Actions);
 
 public sealed record FleetGridRow(
     string Type,
